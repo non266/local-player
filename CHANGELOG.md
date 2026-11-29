@@ -67,8 +67,13 @@
   **649 / 257,725,122 B（245.8 MB）**，647/647 哈希一致，安装目录冒烟
   **35/40（364.206 秒）**；卸载数据 **151 / 35,401,501 B / 0 变化**；
   重装 **649 / 257,413,552 B（245.5 MB）**、647/647；桌面快捷方式按卸载前备份还原。
-- Release：<https://github.com/non266/local-player/releases/tag/v1.34.0>；
-  tag 对象 / Release id / 服务端 `digest` / 匿名 `Range` 在发行记录提交里补齐。
+- 标签 `v1.34.0`（tag 对象 `a7af52c425bebb0c6f0ad524c4c091f6015ecd57`）→ 提交
+  `0ab97e21eb936c45e0583722ca22018512fa7be3`（实现提交 `d6ce71e`）。
+  Release <https://github.com/non266/local-player/releases/tag/v1.34.0> id `462332203`，
+  **Latest**、非 draft / 非 prerelease，2 个资产；`published_at` `2026-11-29T12:27:06Z`；
+  标题「1.34.0：歌单库删除撤销 + 多级撤销/重做 + 检查更新 + 全屏播放控件」。
+  服务端 `digest` 与本地一致；匿名 `Range` 两个都 **206**（2048 B），
+  `Content-Range` 总大小 62,240,284 / 100,159,998。
 
 ### 如实说明
 

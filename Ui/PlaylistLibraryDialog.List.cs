@@ -136,7 +136,19 @@ namespace 播放器.Ui
             _deleteButton.Enabled = count > 0;
             _deleteButton.Text = count > 1 ? $"删除选中的 {count} 个" : "删除";
 
+            UpdateUndoDeleteButton();
             UpdateDetail();
+        }
+
+        /// <summary>
+        /// 「撤销删除」按钮：只在本次窗口里删过东西时可点，文本直接写出还能恢复几份。
+        /// </summary>
+        private void UpdateUndoDeleteButton()
+        {
+            var count = _result.Deleted.Count;
+
+            _undoDeleteButton.Enabled = count > 0;
+            _undoDeleteButton.Text = count > 0 ? $"撤销删除（{count} 个）" : "撤销删除";
         }
 
         private void UpdateDetail()

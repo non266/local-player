@@ -42,6 +42,15 @@ namespace 播放器.Ui
 
             /// <summary>窗口关闭时"当前歌单"叫什么；被删掉时为 <c>null</c>。</summary>
             public string? CurrentName { get; set; }
+
+            /// <summary>
+            /// 本次窗口里删掉、还能撤销的歌单（1.34.0）。
+            /// <para>窗口关掉之后由主窗体接手，所以删除成功后这里就要跟着更新。</para>
+            /// </summary>
+            public List<DeletedPlaylist> Deleted { get; } = new List<DeletedPlaylist>();
+
+            /// <summary>被删掉的那一份里有没有"当前歌单"；撤销时据此恢复关联。</summary>
+            public string? DeletedCurrentName { get; set; }
         }
 
         private readonly ListView _list = new ListView();
@@ -53,6 +62,7 @@ namespace 播放器.Ui
         private readonly Button _renameButton = new Button();
         private readonly Button _batchButton = new Button();
         private readonly Button _deleteButton = new Button();
+        private readonly Button _undoDeleteButton = new Button();
         private readonly Button _folderButton = new Button();
         private readonly Button _closeButton = new Button();
 

@@ -29,7 +29,7 @@ namespace SmokeTest
                 form.AddPathsForTest(new[] { wav });
 
                 return CheckCommandSurfaces(form) && CheckCommandStates(form) && CheckCommandHelp(form) &&
-                       CheckRecentStreamsMenu(form);
+                       CheckRecentStreamsMenu(form) && CheckUpdateChecker(form);
             }
             catch (Exception ex)
             {

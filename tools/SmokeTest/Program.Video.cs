@@ -16,6 +16,9 @@ namespace SmokeTest
             // 1.3.0 B-2：画面旋转 / 翻转（素材自己用 ffmpeg 合成，所以不依赖 播放器_TEST_VIDEO）
             if (!CheckVideoRotation()) return false;
 
+            // 1.34.0：全屏浮条上的播放控件（自造 WAV 就能验）
+            if (!CheckFullscreenTransport()) return false;
+
             // 1.11.0 F14：全屏进度条（自造 WAV 就能验，不依赖真实视频）
             if (!CheckFullscreenProgressBar()) return false;
 

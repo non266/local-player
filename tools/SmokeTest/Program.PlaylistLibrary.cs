@@ -37,6 +37,9 @@ namespace SmokeTest
                 if (!CheckPlaylistLibraryInMainForm(media)) return false;
                 if (!CheckPlaylistLibraryDialog()) return false;
 
+                // 1.34.0：歌单库删除撤销（Core / 窗口 / 主窗体）
+                if (!CheckPlaylistDeleteUndo(media)) return false;
+
                 // 1.3.0 B-1：拖拽换位（顺序落盘）+ 批量重命名
                 if (!CheckPlaylistOrderAndBatchRename(media)) return false;
 
@@ -55,7 +58,8 @@ namespace SmokeTest
                     + "主窗体保存后标题带上歌单名、只有真的改了列表才标「未保存」（切歌不算、批量加项算）、"
                     + "点菜单项会替换列表、新建空歌单会清空并切过去，"
                     + "歌单窗口一次列出全部歌单、标出当前那份、还能就地新建，"
-                    + "多选整批拖动按块落盘（块内顺序不变、块内落点不动、名字失效时整批失败）");
+                    + "多选整批拖动按块落盘（块内顺序不变、块内落点不动、名字失效时整批失败）、"
+                    + "删除可撤销（按原字节恢复、同名不覆盖、当前关联接回）");
             return true;
         }
 
@@ -163,10 +167,12 @@ namespace SmokeTest
 
                 var buttons = dialog.Controls.OfType<Button>().ToList();
                 var batchButton = buttons.FirstOrDefault(b => b.Text.Contains("批量重命名", StringComparison.Ordinal));
+                var undoDeleteButton = buttons.FirstOrDefault(b => b.Text.StartsWith("撤销删除", StringComparison.Ordinal));
 
-                // 除了「批量重命名」（单选时本就该是灰的），其余按钮在这一步都该能点
-                if (buttons.Count < 8 || batchButton == null ||
-                    buttons.Any(b => !b.Enabled && b != batchButton))
+                // 除了「批量重命名」（单选时本就该是灰的）与「撤销删除」（还没删过），
+                // 其余按钮在这一步都该能点
+                if (buttons.Count < 9 || batchButton == null || undoDeleteButton == null ||
+                    buttons.Any(b => !b.Enabled && b != batchButton && b != undoDeleteButton))
                 {
                     Log(17, $"歌单窗口检查：按钮不全或该能点的点不动（{buttons.Count} 个按钮，"
                             + $"点不动的：{string.Join(" / ", buttons.Where(b => !b.Enabled).Select(b => b.Text))}）");

@@ -191,6 +191,12 @@ namespace 播放器.Ui
             _bar.UpdateProgress(timeMilliseconds, lengthMilliseconds);
         }
 
+        /// <summary>把播放状态推给浮条上的上一首 / 播放暂停 / 下一首按钮（1.34.0）。</summary>
+        public void UpdateTransportState(bool hasMedia, bool isPlaying, bool hasItems)
+        {
+            _bar?.UpdateTransportState(hasMedia, isPlaying, hasItems);
+        }
+
         /// <summary>换主题时进度条跟着换色。</summary>
         public void ApplyPalette(ThemePalette palette) => _bar?.ApplyPalette(palette);
 
@@ -213,11 +219,13 @@ namespace 播放器.Ui
             {
                 _bar = new FullscreenProgressBar { Owner = form };
                 _bar.SeekRequested += OnSeekRequested;
+                _bar.BindCommands(_host.ExecuteCommand);
                 _bar.ApplyPalette(_host.Palette);
             }
 
             _bar.FitTo(Screen.FromControl(form).Bounds, form.DeviceDpi);
             _bar.UpdateProgress(_host.PositionMilliseconds, _host.LengthMilliseconds);
+            _bar.UpdateTransportState(_host.HasMedia, _host.IsPlaying, _host.PlaylistCount > 0);
             _bar.ShowBar();
         }
 

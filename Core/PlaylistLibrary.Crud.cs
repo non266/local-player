@@ -177,32 +177,15 @@ namespace 播放器.Core
             return true;
         }
 
-        /// <summary>删除歌单（只删歌单文件本身，媒体文件一个都不动）。</summary>
-        public static bool Delete(string name, out string error)
-        {
-            error = string.Empty;
-
-            var path = ResolvePath(name);
-            if (path == null)
-            {
-                error = $"找不到歌单「{name}」。";
-                return false;
-            }
-
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex)
-            {
-                error = "删除失败：" + ex.Message;
-                return false;
-            }
-
-            CountCache.Remove(path);
-            Invalidate();
-            return true;
-        }
+        /// <summary>
+        /// 删除歌单（只删歌单文件本身，媒体文件一个都不动）。
+        /// <para>
+        /// 1.34.0 起改走 <see cref="DeleteCaptured"/>：先读一遍原文再删，读不出来就不删。
+        /// 这个入口不保留撤销快照，给测试清理与「删了就不想撤」的调用方用。
+        /// </para>
+        /// </summary>
+        public static bool Delete(string name, out string error) =>
+            DeleteCaptured(name, out _, out error);
 
         /// <summary>
         /// 把一个外部的 m3u/m3u8 收进歌单库（原文件一个字节都不动）。

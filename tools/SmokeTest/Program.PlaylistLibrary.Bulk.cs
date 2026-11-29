@@ -20,7 +20,8 @@ namespace SmokeTest
             }
 
             var loadButton = buttons.FirstOrDefault(button => button.Text.Contains("载入", StringComparison.Ordinal));
-            var deleteButton = buttons.FirstOrDefault(button => button.Text.Contains("删除", StringComparison.Ordinal));
+            var deleteButton = buttons.FirstOrDefault(button =>
+                button.Text == "删除" || button.Text.StartsWith("删除选中的", StringComparison.Ordinal));
             var batchButton = buttons.FirstOrDefault(button => button.Text.Contains("批量重命名", StringComparison.Ordinal));
 
             if (loadButton == null || deleteButton == null || batchButton == null)

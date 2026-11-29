@@ -193,6 +193,18 @@ namespace SmokeTest
                 return false;
             }
 
+            // 1.34.0：Ctrl+Y 归播放列表里的「重做」，同样不能绑给命令。
+            var redoReserved = new Dictionary<PlayerCommandId, Keys[]>
+            {
+                [PlayerCommandId.Stop] = new[] { Keys.Control | Keys.Y }
+            };
+
+            if (ShortcutBinding.Validate(redoReserved).Count == 0)
+            {
+                Log(36, "快捷键校验：把「停止」绑到 Ctrl+Y 却放过了（播放列表的重做会被抢掉）");
+                return false;
+            }
+
             // 1.30.0：逐帧 / 延迟 / 歌词偏移不再是"保留键"。
             foreach (var key in new[]
                      {

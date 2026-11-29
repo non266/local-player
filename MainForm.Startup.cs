@@ -113,6 +113,9 @@ namespace 播放器
             menuHelpShortcutSettings.Click += (s, e) => ShowShortcutSettings();
             menuAbout.Click += (s, e) => ShowAbout();
 
+            // 1.34.0：手动检查更新（不自动下载 / 安装，启动不联网）
+            ConfigureUpdateMenu();
+
             // ---- 工具栏 ----
             // 工具栏的按钮已经在 ConfigureCommandBindings 里接到命令层；
             // 这里只剩"不是命令"的那几个（打开光盘等由各自的下拉 / 对话框管）。

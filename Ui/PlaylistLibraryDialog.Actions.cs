@@ -149,13 +149,25 @@ namespace 播放器.Ui
                 if (answer != DialogResult.Yes) return 0;
             }
 
-            var deleted = new List<string>();
+            // 一次删除只保留一批撤销快照：再次删除会替换上一批（一级）。
+            var currentWasDeleted = selected.Any(playlist => IsCurrent(playlist.Name));
+            var deletedCurrentName = currentWasDeleted ? _result.CurrentName : null;
+
+            var deleted = new List<DeletedPlaylist>();
+            var deletedNames = new List<string>();
             var failures = new List<string>();
 
             foreach (var playlist in selected)
             {
-                if (PlaylistLibrary.Delete(playlist.Name, out var error)) deleted.Add(playlist.Name);
-                else failures.Add($"「{playlist.Name}」：{error}");
+                if (PlaylistLibrary.DeleteCaptured(playlist.Name, out var snapshot, out var error))
+                {
+                    deleted.Add(snapshot!);
+                    deletedNames.Add(playlist.Name);
+                }
+                else
+                {
+                    failures.Add($"「{playlist.Name}」：{error}");
+                }
             }
 
             if (deleted.Count == 0)
@@ -166,15 +178,19 @@ namespace 播放器.Ui
                 return 0;
             }
 
-            // 删掉的正好是"当前歌单"时，主窗体的关联要跟着断开
-            if (deleted.Any(IsCurrent)) _result.CurrentName = null;
+            // 删掉的正好是"当前歌单"时，主窗体的关联要跟着断开；撤销时再试着接回来。
+            if (currentWasDeleted) _result.CurrentName = null;
+
+            _result.Deleted.Clear();
+            _result.Deleted.AddRange(deleted);
+            _result.DeletedCurrentName = deletedCurrentName;
 
             _result.Changed = true;
             Reload();
 
-            _note = deleted.Count == 1
-                ? $"已删除歌单「{deleted[0]}」。"
-                : $"已删除 {deleted.Count} 个歌单：{string.Join("、", deleted)}。";
+            _note = deletedNames.Count == 1
+                ? $"已删除歌单「{deletedNames[0]}」；可点「撤销删除」恢复。"
+                : $"已删除 {deletedNames.Count} 个歌单：{string.Join("、", deletedNames)}；可点「撤销删除」恢复。";
 
             if (failures.Count > 0)
             {
@@ -184,9 +200,93 @@ namespace 播放器.Ui
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
+            UpdateUndoDeleteButton();
             UpdateDetail();
-            return deleted.Count;
+            return deletedNames.Count;
         }
+
+        /// <summary>
+        /// 撤销本次窗口里最近一次删除（1.34.0）。<b>不弹确认框</b>：撤销本身就是安全方向，
+        /// 而且这个入口就是紧跟在删除后面的按钮 / 主菜单项。
+        /// <para>
+        /// 部分失败时只移走真正恢复成功的那几份，失败项留在快照里可以再试；
+        /// 当前歌单被删掉时，若主窗体现在仍没有关联，就把它接回来。
+        /// </para>
+        /// </summary>
+        internal int UndoDelete(bool interactive)
+        {
+            if (_result.Deleted.Count == 0)
+            {
+                _note = "没有可撤销的删除。";
+                UpdateDetail();
+                return 0;
+            }
+
+            var pending = _result.Deleted.ToList();
+            var restored = new List<string>();
+            var failures = new List<string>();
+
+            foreach (var deleted in pending)
+            {
+                if (PlaylistLibrary.Restore(deleted, out var restoredName, out var error))
+                    restored.Add(restoredName);
+                else
+                    failures.Add($"「{deleted.Name}」：{error}");
+            }
+
+            if (restored.Count == 0)
+            {
+                _note = "撤销删除失败：" + string.Join("；", failures);
+                UpdateDetail();
+
+                if (interactive)
+                {
+                    MessageBox.Show(this, string.Join("\n", failures), "撤销删除失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+
+                return 0;
+            }
+
+            _result.Changed = true;
+
+            if (!string.IsNullOrEmpty(_result.DeletedCurrentName) &&
+                string.IsNullOrEmpty(_result.CurrentName) &&
+                restored.Any(name => string.Equals(name, _result.DeletedCurrentName,
+                    StringComparison.CurrentCultureIgnoreCase)))
+            {
+                _result.CurrentName = _result.DeletedCurrentName;
+            }
+
+            _result.Deleted.RemoveAll(deleted => restored.Any(name =>
+                string.Equals(name, deleted.Name, StringComparison.CurrentCultureIgnoreCase)));
+
+            if (_result.Deleted.Count == 0) _result.DeletedCurrentName = null;
+
+            Reload(restored[0]);
+            SelectPlaylistRows(restored);
+
+            _note = restored.Count == 1
+                ? $"已撤销删除：恢复「{restored[0]}」。"
+                : $"已撤销删除：恢复 {restored.Count} 个歌单（{string.Join("、", restored)}）。";
+
+            if (failures.Count > 0)
+            {
+                _note += $" 另有 {failures.Count} 个没能恢复：{string.Join("；", failures)}";
+
+                if (interactive)
+                {
+                    MessageBox.Show(this, string.Join("\n", failures), "部分歌单没能恢复",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+
+            UpdateUndoDeleteButton();
+            UpdateDetail();
+            return restored.Count;
+        }
+
+        internal int UndoDeleteForTest() => UndoDelete(interactive: false);
 
         private void OpenFolder()
         {

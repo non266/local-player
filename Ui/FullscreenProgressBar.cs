@@ -37,6 +37,7 @@ namespace 播放器.Ui
         private readonly Label _current;
         private readonly Label _total;
         private readonly FlatSlider _slider;
+        private readonly PlaybackControls _transport;
         private readonly Timer _idle;
 
         private long _length;
@@ -83,6 +84,10 @@ namespace 播放器.Ui
                 Value = 0
             };
 
+            // 全屏浮条上的播放控件：上一首 / 播放暂停 / 下一首（1.34.0）。
+            // 不要停止按钮——全屏里误点停止会把画面一起收掉，用户要的是接着看。
+            _transport = new PlaybackControls(showStop: false);
+
             // 拖动时保持可见：松手前不能被空闲计时器收走。
             _slider.MouseDown += (s, e) =>
             {
@@ -111,11 +116,20 @@ namespace 播放器.Ui
             Controls.Add(_current);
             Controls.Add(_total);
             Controls.Add(_slider);
+            Controls.Add(_transport);
 
             AttachHover(this);
             AttachHover(_current);
             AttachHover(_total);
             AttachHover(_slider);
+            AttachHover(_transport);
+
+            foreach (var button in _transport.VisibleButtons)
+            {
+                AttachHover(button);
+                button.MouseDown += (s, e) => NoteActivity();
+                button.Click += (s, e) => NoteActivity();
+            }
 
             _idle = new Timer { Interval = 200 };
             _idle.Tick += (s, e) => TickIdle();
@@ -153,8 +167,20 @@ namespace 播放器.Ui
             _slider.ThumbColor = palette.Accent;
             _slider.Invalidate();
 
+            _transport.ApplyPalette(palette, palette.TransportBack, palette.TransportFore);
+
             Invalidate();
         }
+
+        /// <summary>把三个按钮接到主窗口唯一的命令执行入口（1.34.0）。</summary>
+        public void BindCommands(Action<PlayerCommandId> execute) => _transport.BindCommands(execute);
+
+        /// <summary>推一次可用状态与播放 / 暂停图标。</summary>
+        public void UpdateTransportState(bool hasMedia, bool isPlaying, bool hasItems) =>
+            _transport.SetTransportState(hasMedia, isPlaying, hasItems);
+
+        /// <summary>测试用：浮条上的三按钮控件。</summary>
+        internal PlaybackControls Transport => _transport;
 
         /// <summary>
         /// 摆到屏幕底部：宽度最多占屏幕的 92%（两侧至少留 4%），高度固定、随 DPI 放大。
@@ -163,7 +189,8 @@ namespace 播放器.Ui
         {
             var scale = Math.Max(1f, dpi / 96f);
 
-            var height = (int)Math.Round(56 * scale);
+            // 两行：上面三个按钮，下面时间 + 滑块。56 的单行放不下 3 个 40px 按钮。
+            var height = (int)Math.Round(104 * scale);
             var margin = Math.Max(1, (int)Math.Round(28 * scale));
             var side = Math.Max((int)Math.Round(48 * scale), (int)Math.Round(screenBounds.Width * 0.04));
 
@@ -319,15 +346,26 @@ namespace 播放器.Ui
             var gap = (int)Math.Round(10 * scale);
             var sliderHeight = Math.Max(8, (int)Math.Round(28 * scale));
 
-            _current.Bounds = new Rectangle(pad, 0, labelWidth, ClientSize.Height);
+            var buttonSize = (int)Math.Round(40 * scale);
+            var buttonGap = (int)Math.Round(12 * scale);
+            var controlWidth = buttonSize * 3 + buttonGap * 2;
+            var controlTop = Math.Max(0, (int)Math.Round(8 * scale));
+
+            _transport.Bounds = new Rectangle(pad, controlTop, controlWidth, buttonSize);
+
+            var rowTop = _transport.Bottom;
+            var rowHeight = Math.Max(1, ClientSize.Height - rowTop);
+
+            _current.Bounds = new Rectangle(pad, rowTop, labelWidth, rowHeight);
             _total.Bounds = new Rectangle(
-                ClientSize.Width - pad - labelWidth, 0, labelWidth, ClientSize.Height);
+                ClientSize.Width - pad - labelWidth, rowTop, labelWidth, rowHeight);
 
             var sliderLeft = pad + labelWidth + gap;
             var sliderWidth = ClientSize.Width - sliderLeft - pad - labelWidth - gap;
 
             _slider.Bounds = new Rectangle(
-                sliderLeft, (ClientSize.Height - sliderHeight) / 2, Math.Max(1, sliderWidth), sliderHeight);
+                sliderLeft, rowTop + (rowHeight - sliderHeight) / 2,
+                Math.Max(1, sliderWidth), sliderHeight);
         }
 
         private static string Format(long milliseconds) =>

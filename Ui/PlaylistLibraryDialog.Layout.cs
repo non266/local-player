@@ -71,6 +71,10 @@ namespace 播放器.Ui
             _deleteButton.Text = "删除";
             _deleteButton.Click += (s, e) => DeleteSelected(confirm: true);
 
+            _undoDeleteButton.Text = "撤销删除";
+            _undoDeleteButton.Enabled = false;
+            _undoDeleteButton.Click += (s, e) => UndoDelete(interactive: true);
+
             _folderButton.Text = "打开歌单文件夹";
             _folderButton.Click += (s, e) => OpenFolder();
 
@@ -80,8 +84,8 @@ namespace 播放器.Ui
             Controls.AddRange(new Control[]
             {
                 _hint, _list, _detail,
-                _loadButton, _appendButton, _newButton, _renameButton, _batchButton, _deleteButton,
-                _folderButton, _closeButton
+                _loadButton, _appendButton, _undoDeleteButton, _newButton, _renameButton, _batchButton,
+                _deleteButton, _folderButton, _closeButton
             });
 
             AcceptButton = _loadButton;
@@ -130,6 +134,7 @@ namespace 播放器.Ui
 
             var loadWidth = Scaled(160);
             var appendWidth = Scaled(140);
+            var undoWidth = Scaled(112);
             var closeWidth = Scaled(90);
             var newWidth = Scaled(120);
             var renameWidth = Scaled(90);
@@ -141,6 +146,11 @@ namespace 播放器.Ui
 
             _appendButton.Bounds = new Rectangle(
                 _loadButton.Right + gap, firstRow, appendWidth, buttonHeight);
+
+            // 撤销删除放在"载入 / 追加"这一行：第二行已经挤了 5 个按钮，
+            // 125% 下再加一个会顶出窗口（实测布局余量不够）。
+            _undoDeleteButton.Bounds = new Rectangle(
+                _appendButton.Right + gap, firstRow, undoWidth, buttonHeight);
 
             _closeButton.Bounds = new Rectangle(
                 width - padding - closeWidth, firstRow, closeWidth, buttonHeight);

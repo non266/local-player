@@ -300,6 +300,18 @@ Assert-Contains "docs\参考手册.md" $reference "歌单窗口里的拖拽换�
 Assert-Absent "docs\参考手册.md" $reference "清空播放列表」仍走确认框，不提供撤销" "1.33.0 起清空可以撤销，旧限制句不能留着"
 Assert-Absent "docs\参考手册.md" $reference "拖拽换位只认" "1.33.0 起歌单库多选可以整批拖动，旧限制句不能留着"
 
+# 1.34.0：歌单库删除撤销、多级撤销 / 重做、手动检查更新、全屏播放控件。
+Assert-Contains "README.md" $readme "撤销删除" "README 要写歌单库删除可撤销"
+Assert-Contains "README.md" $readme "Ctrl+Y" "README 要写重做键"
+Assert-Contains "docs\介绍.md" $intro "歌单库删除撤销" "介绍要写歌单库删除撤销的边界"
+Assert-Contains "docs\介绍.md" $intro "Ctrl+Y" "介绍要写重做键"
+Assert-Contains "docs\参考手册.md" $reference "删除可以撤销" "参考手册要写歌单库删除撤销"
+Assert-Contains "docs\参考手册.md" $reference "Ctrl+Y" "参考手册要写重做键"
+Assert-Absent "docs\参考手册.md" $reference "只保留一级" "1.34.0 起撤销最多 8 步，旧限制句不能留着"
+Assert-Contains "README.md" $readme "检查更新" "README 要写手动检查更新"
+Assert-Contains "docs\介绍.md" $intro "检查更新" "介绍要写手动检查更新"
+Assert-Contains "docs\参考手册.md" $reference "全屏播放控件" "参考手册要写全屏播放控件"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

@@ -11,6 +11,152 @@ namespace SmokeTest
         /// 所以"摆没摆到屏幕里、贴不贴底、会不会跟着时间走"全靠断言，人眼很难每次都看一眼。
         /// </para>
         /// </summary>
+        /// <summary>
+        /// 1.34.0：全屏浮条上的「上一首 / 播放暂停 / 下一首」。
+        /// <para>
+        /// 用三段自造 WAV，不依赖真实视频；点按钮走真实命令层，验状态、图标、切歌与释放。
+        /// 真实鼠标点击 / 200% DPI 仍只能人工看——这里用 PerformClick 驱动同一条点击路径。
+        /// </para>
+        /// </summary>
+        private static bool CheckFullscreenTransport()
+        {
+            var first = Path.Combine(AppContext.BaseDirectory, "fullscreen-transport-1.wav");
+            var second = Path.Combine(AppContext.BaseDirectory, "fullscreen-transport-2.wav");
+            var third = Path.Combine(AppContext.BaseDirectory, "fullscreen-transport-3.wav");
+
+            WriteWav(first, seconds: 60, frequency: 440);
+            WriteWav(second, seconds: 60, frequency: 520);
+            WriteWav(third, seconds: 60, frequency: 600);
+
+            try
+            {
+                using var form = new 播放器.MainForm(new[] { first, second, third });
+
+                form.Settings.WindowMode = WindowModes.Video;
+                form.Show();
+                PumpMessages(700);
+
+                if (!PumpUntil(() => form.Engine.HasMedia && form.Engine.IsPlaying, 20000))
+                {
+                    Log(13, "全屏控件：测试音频没有播起来");
+                    return false;
+                }
+
+                var formWasForeground = GetForegroundWindow() == form.Handle;
+
+                form.EnterFullscreen();
+                PumpMessages(400);
+
+                var bar = form.FullscreenBar;
+
+                if (bar == null || !bar.Visible)
+                {
+                    Log(13, "全屏控件：进全屏之后没有浮条");
+                    return false;
+                }
+
+                var transport = bar.Transport;
+
+                if (transport.VisibleButtons.Count != 3 || transport.StopButton.Visible)
+                {
+                    Log(13, $"全屏控件：按钮不是「上一首 / 播放暂停 / 下一首」三个"
+                            + $"（可见 {transport.VisibleButtons.Count} 个，停止可见={transport.StopButton.Visible}）");
+                    return false;
+                }
+
+                if (!transport.PreviousButton.Enabled || !transport.NextButton.Enabled)
+                {
+                    Log(13, "全屏控件：有列表项时上一首 / 下一首却不可点");
+                    return false;
+                }
+
+                var before = form.CommandExecutionCount(PlayerCommandId.PlayPause);
+
+                transport.PlayPauseButton.PerformClick();
+                PumpMessages(300);
+
+                if (!PumpUntil(() => !form.Engine.IsPlaying, 8000))
+                {
+                    Log(13, "全屏控件：点播放 / 暂停没有暂停");
+                    return false;
+                }
+
+                if (transport.CurrentGlyph != PlaybackGlyph.Play)
+                {
+                    Log(13, "全屏控件：暂停之后图标不是「播放」");
+                    return false;
+                }
+
+                if (form.CommandExecutionCount(PlayerCommandId.PlayPause) != before + 1)
+                {
+                    Log(13, "全屏控件：播放 / 暂停按钮没有走命令层");
+                    return false;
+                }
+
+                if (!bar.Visible)
+                {
+                    Log(13, "全屏控件：点按钮之后浮条被空闲计时收走了");
+                    return false;
+                }
+
+                transport.PlayPauseButton.PerformClick();
+                PumpMessages(250);
+
+                if (!PumpUntil(() => form.Engine.IsPlaying, 8000) ||
+                    transport.CurrentGlyph != PlaybackGlyph.Pause)
+                {
+                    Log(13, "全屏控件：再点播放 / 暂停没有继续，或图标没有变回「暂停」");
+                    return false;
+                }
+
+                transport.NextButton.PerformClick();
+
+                if (!PumpUntil(() => string.Equals(form.Engine.CurrentPath, second,
+                        StringComparison.OrdinalIgnoreCase), 15000))
+                {
+                    Log(13, "全屏控件：点下一首没有切到第二项（现在「"
+                            + (form.Engine.CurrentPath ?? "无") + "」）");
+                    return false;
+                }
+
+                form.Engine.SeekTo(0);
+                PumpMessages(150);
+                transport.PreviousButton.PerformClick();
+
+                if (!PumpUntil(() => string.Equals(form.Engine.CurrentPath, first,
+                        StringComparison.OrdinalIgnoreCase), 15000))
+                {
+                    Log(13, "全屏控件：点上一首没有回到第一项（现在「"
+                            + (form.Engine.CurrentPath ?? "无") + "」）");
+                    return false;
+                }
+
+                if (formWasForeground && GetForegroundWindow() != form.Handle)
+                {
+                    Log(13, "全屏控件：点按钮把前台窗口抢走了");
+                    return false;
+                }
+
+                form.ExitFullscreen();
+                PumpMessages(300);
+
+                if (form.FullscreenBar != null)
+                {
+                    Log(13, "全屏控件：退出全屏之后浮条还留着");
+                    return false;
+                }
+
+                Log(13, "全屏控件正常：三个按钮、命令层、暂停 / 继续图标、下一首 / 上一首、点击不收条、不抢前台、退出释放");
+                return true;
+            }
+            finally
+            {
+                TryDelete(first);
+                TryDelete(second);
+                TryDelete(third);
+            }
+        }
+
         private static bool CheckFullscreenProgressBar()
         {
             // 1.21.0：先把"环境不成立"与"功能坏了"的分界本身断言一遍。

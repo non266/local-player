@@ -1,7 +1,8 @@
 // 播放列表整批移动与撤销（1.32.0）：上移 / 下移 / 拖动按块走，Ctrl+Z 放回最近一次移除。
 //
 // 1.31.0 把 MultiSelect 打开了，但上移 / 下移 / 拖动仍只认一项；批量删除也没有撤销。
-// 这一组钉住"块语义"（相对顺序不变、当前项按引用重算）与"撤销只保留一级、内容一变就作废"。
+// 这一组钉住"块语义"（相对顺序不变、当前项按引用重算）与"撤销 / 重做"：
+// 1.34.0 起是双栈最多 8 步，别的内容一变就两栈一起作废。
 
 namespace SmokeTest
 {
@@ -28,10 +29,11 @@ namespace SmokeTest
                 if (!CheckBatchMovement(paths)) return false;
                 if (!CheckUndoRemoval(paths, extra)) return false;
                 if (!CheckUndoClear(paths, extra)) return false;
+                if (!CheckUndoMultiLevel(root, paths, extra)) return false;
                 if (!CheckPlaylistModel()) return false;
 
-                Log(40, "播放列表整批移动与撤销正常：块移动 / 菜单数量 / 拖动 / 边界 / 撤销一级 / "
-                        + "清空撤销 / 内容变化失效");
+                Log(40, "播放列表整批移动与撤销正常：块移动 / 菜单数量 / 拖动 / 边界 / 多级撤销 / "
+                        + "重做 / 清空撤销 / 上限 8 步 / 内容变化失效");
                 return true;
             }
             catch (Exception ex)
@@ -466,6 +468,205 @@ namespace SmokeTest
             form.Close();
             PumpMessages(200);
             return true;
+        }
+
+        /// <summary>
+        /// 1.34.0：多级撤销 / 重做。两次移除 → 撤销两次 → 重做两次；
+        /// 新内容清空重做与撤销；9 次移除只保留 8 步；清空也能重做。
+        /// </summary>
+        private static bool CheckUndoMultiLevel(string root, string[] paths, string extra)
+        {
+            var extra2 = Path.Combine(root, "edit-8.wav");
+            var extra3 = Path.Combine(root, "edit-9.wav");
+            var extra4 = Path.Combine(root, "edit-10.wav");
+
+            WriteWav(extra2, seconds: 10, frequency: 600);
+            WriteWav(extra3, seconds: 10, frequency: 620);
+            WriteWav(extra4, seconds: 10, frequency: 640);
+
+            var all = paths.Concat(new[] { extra, extra2, extra3 }).ToArray();
+
+            using (var form = new 播放器.MainForm(all))
+            {
+                form.Show();
+                PumpMessages(500);
+
+                var list = Find(form, "listViewPlaylist") as ListView;
+                var menu = list?.ContextMenuStrip;
+                var remove = menu == null ? null : MenuItem(menu, "cmsRemove");
+                var undo = menu == null ? null : MenuItem(menu, "cmsUndo");
+                var redo = menu == null ? null : MenuItem(menu, "cmsRedo");
+
+                if (list == null || remove == null || undo == null || redo == null)
+                {
+                    Log(40, "多级撤销：找不到列表 / cmsRemove / cmsUndo / cmsRedo");
+                    return false;
+                }
+
+                SelectRows(list, 1);
+                PumpMessages(80);
+                remove.PerformClick();
+                PumpMessages(180);
+
+                SelectRows(list, 1);
+                PumpMessages(80);
+                remove.PerformClick();
+                PumpMessages(180);
+
+                var afterTwo = PlaylistOf(form).GetPaths();
+
+                form.UpdatePlaylistSelectionMenuForTest();
+
+                if (form.PlaylistUndoDepthForTest != 2 || form.PlaylistRedoDepthForTest != 0)
+                {
+                    Log(40, $"多级撤销：两次移除之后栈深度不对（撤销 {form.PlaylistUndoDepthForTest}、重做 {form.PlaylistRedoDepthForTest}）");
+                    return false;
+                }
+
+                if (!undo.Enabled || !undo.Text.Contains("共 2 步", StringComparison.Ordinal) || redo.Enabled)
+                {
+                    Log(40, $"多级撤销：菜单没有写出两步（「{undo.Text}」，重做可点={redo.Enabled}）");
+                    return false;
+                }
+
+                form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                PumpMessages(220);
+
+                form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                PumpMessages(220);
+
+                if (!PlaylistOf(form).GetPaths().SequenceEqual(all))
+                {
+                    Log(40, "多级撤销：Ctrl+Z 两次之后顺序不是原来的（现在 ["
+                            + string.Join(",", PlaylistOf(form).GetPaths().Select(Path.GetFileName)) + "]）");
+                    return false;
+                }
+
+                if (form.PlaylistUndoDepthForTest != 0 || form.PlaylistRedoDepthForTest != 2)
+                {
+                    Log(40, $"多级撤销：撤销两次之后栈深度不对（撤销 {form.PlaylistUndoDepthForTest}、重做 {form.PlaylistRedoDepthForTest}）");
+                    return false;
+                }
+
+                form.HandlePlaylistKeyForTest(Keys.Y, control: true);
+                PumpMessages(220);
+
+                form.HandlePlaylistKeyForTest(Keys.Y, control: true);
+                PumpMessages(220);
+
+                if (!PlaylistOf(form).GetPaths().SequenceEqual(afterTwo))
+                {
+                    Log(40, "多级撤销：Ctrl+Y 两次之后没有回到两次移除后的状态");
+                    return false;
+                }
+
+                if (form.PlaylistUndoDepthForTest != 2 || form.PlaylistRedoDepthForTest != 0)
+                {
+                    Log(40, $"多级撤销：重做两次之后栈深度不对（撤销 {form.PlaylistUndoDepthForTest}、重做 {form.PlaylistRedoDepthForTest}）");
+                    return false;
+                }
+
+                // 撤销一次之后加文件：两个栈都作废
+                form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                PumpMessages(180);
+
+                form.AddPathsForTest(new[] { extra4 });
+                PumpMessages(220);
+
+                if (form.CanUndoPlaylistEditForTest || form.CanRedoPlaylistEditForTest)
+                {
+                    Log(40, "多级撤销：添加新文件之后撤销 / 重做栈没有清空");
+                    return false;
+                }
+
+                form.Close();
+                PumpMessages(150);
+            }
+
+            // 上限：9 次移除只留 8 步；撤销 8 次后最早那一步不可再撤
+            using (var capForm = new 播放器.MainForm(all))
+            {
+                capForm.Show();
+                PumpMessages(400);
+
+                var list = Find(capForm, "listViewPlaylist") as ListView;
+                var remove = list?.ContextMenuStrip == null ? null : MenuItem(list.ContextMenuStrip, "cmsRemove");
+
+                if (list == null || remove == null)
+                {
+                    Log(40, "多级撤销：上限检查找不到列表 / cmsRemove");
+                    return false;
+                }
+
+                for (var i = 0; i < 9; i++)
+                {
+                    SelectRows(list, 0);
+                    PumpMessages(60);
+                    remove.PerformClick();
+                    PumpMessages(100);
+                }
+
+                if (capForm.PlaylistUndoDepthForTest != 8)
+                {
+                    Log(40, $"多级撤销：9 次移除之后撤销栈是 {capForm.PlaylistUndoDepthForTest}，期望上限 8");
+                    return false;
+                }
+
+                for (var i = 0; i < 8; i++)
+                {
+                    capForm.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                    PumpMessages(120);
+                }
+
+                if (PlaylistOf(capForm).Count != 8 || capForm.CanUndoPlaylistEditForTest)
+                {
+                    Log(40, $"多级撤销：撤销 8 步之后列表 {PlaylistOf(capForm).Count} 项，"
+                            + $"还能再撤={capForm.CanUndoPlaylistEditForTest}（期望恢复 8 项、不能再撤）");
+                    return false;
+                }
+
+                capForm.Close();
+                PumpMessages(150);
+            }
+
+            // 清空也能重做：清空 → 撤销 → 重做 → 再撤销
+            using (var clearForm = new 播放器.MainForm(paths.Take(3).ToArray()))
+            {
+                clearForm.Show();
+                PumpMessages(400);
+
+                clearForm.ClearPlaylistForTest();
+                PumpMessages(180);
+
+                if (PlaylistOf(clearForm).Count != 0) return ClearMultiLevelFail("清空之后列表不是空的");
+
+                clearForm.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                PumpMessages(180);
+
+                if (PlaylistOf(clearForm).Count != 3) return ClearMultiLevelFail("撤销清空没有恢复 3 项");
+
+                clearForm.HandlePlaylistKeyForTest(Keys.Y, control: true);
+                PumpMessages(180);
+
+                if (PlaylistOf(clearForm).Count != 0) return ClearMultiLevelFail("重做清空没有清掉列表");
+
+                clearForm.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                PumpMessages(180);
+
+                if (PlaylistOf(clearForm).Count != 3) return ClearMultiLevelFail("重做之后再撤销没有恢复 3 项");
+
+                clearForm.Close();
+                PumpMessages(150);
+            }
+
+            Log(40, "多级撤销正常：最多 8 步、Ctrl+Z / Ctrl+Y、菜单写明步数、添加新内容清空两栈、清空可重做");
+            return true;
+        }
+
+        private static bool ClearMultiLevelFail(string message)
+        {
+            Log(40, "多级撤销：" + message);
+            return false;
         }
 
         /// <summary>纯模型：块移动 / 还原之后当前项都还是同一个对象（不靠"路径刚好一样"）。</summary>

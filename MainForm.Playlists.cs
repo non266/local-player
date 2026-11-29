@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -34,6 +35,23 @@ namespace 播放器
     /// </summary>
     public partial class MainForm
     {
+        /// <summary>最近一次歌单库删除（1.34.0，一级、只在本次程序会话内）。</summary>
+        private LibraryDeletionBatch? _lastLibraryDeletion;
+
+        private sealed class LibraryDeletionBatch
+        {
+            public LibraryDeletionBatch(IReadOnlyList<DeletedPlaylist> playlists, string? currentName)
+            {
+                Playlists = playlists;
+                CurrentName = currentName;
+            }
+
+            public IReadOnlyList<DeletedPlaylist> Playlists { get; }
+
+            /// <summary>被删的里面有没有"当前歌单"；撤销时据此把关联接回来。</summary>
+            public string? CurrentName { get; }
+        }
+
         /// <summary>下拉菜单里最多直接列几份歌单；再多就让用户去歌单窗口里选。</summary>
         private const int MaximumPlaylistMenuEntries = 20;
 
@@ -170,6 +188,23 @@ namespace 播放器
                 var delete = new ToolStripMenuItem($"删除「{caption}」…");
                 delete.Click += (s, e) => DeletePlaylist(_playlists.CurrentName, confirm: true);
                 items.Add(delete);
+            }
+
+            // 1.34.0：最近一次歌单库删除可以撤销（窗口里删的也会带出来）。
+            if (_lastLibraryDeletion is { } deleted && deleted.Playlists.Count > 0)
+            {
+                var what = deleted.Playlists.Count == 1
+                    ? $"恢复「{MenuEscape(deleted.Playlists[0].Name)}」"
+                    : $"恢复 {deleted.Playlists.Count} 个";
+
+                var undoDelete = new ToolStripMenuItem($"撤销删除歌单（{what}）")
+                {
+                    Name = "menuUndoDeletePlaylist",
+                    ToolTipText = "把最近一次删掉的歌单文件按原内容放回去；不覆盖同名歌单"
+                };
+
+                undoDelete.Click += (s, e) => RestoreDeletedPlaylists();
+                items.Add(undoDelete);
             }
 
             items.Add(new ToolStripSeparator());
@@ -454,7 +489,7 @@ namespace 播放器
                 var answer = MessageBox.Show(
                     this,
                     $"要删除歌单「{name}」吗？\n\n"
-                    + "（只删这个歌单文件，里面的歌曲、视频一个都不会动。）",
+                    + "（只删这个歌单文件，里面的歌曲、视频一个都不会动。删完可以在歌单菜单里撤销。）",
                     "删除歌单",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question);
@@ -462,26 +497,102 @@ namespace 播放器
                 if (answer != DialogResult.Yes) return false;
             }
 
-            if (!PlaylistLibrary.Delete(name, out var error))
+            var wasCurrent = _playlists.IsCurrent(name);
+            var currentName = wasCurrent ? _playlists.CurrentName : null;
+
+            if (!PlaylistLibrary.DeleteCaptured(name, out var deleted, out var error) || deleted == null)
             {
                 Warn("删除歌单失败", error);
                 return false;
             }
 
-            var wasCurrent = _playlists.IsCurrent(name);
+            // 一级：新的删除替换上一批快照（与播放列表撤销同一个口径）。
+            _lastLibraryDeletion = new LibraryDeletionBatch(new[] { deleted }, currentName);
 
             if (wasCurrent)
             {
                 SetCurrentPlaylist(string.Empty, _playlists.Modified);
-                SetStatus($"已删除歌单「{name}」；当前列表还在，只是不再对应歌单");
+                SetStatus($"已删除歌单「{name}」；当前列表还在，只是不再对应歌单（可在歌单菜单里撤销删除）");
             }
             else
             {
-                SetStatus($"已删除歌单「{name}」");
+                SetStatus($"已删除歌单「{name}」（可在歌单菜单里撤销删除）");
             }
 
             return true;
         }
+
+        /// <summary>
+        /// 撤销最近一次歌单库删除（1.34.0）。不弹确认框：撤销本来就是安全方向。
+        /// <para>
+        /// 部分失败时只移走真正恢复成功的那几份，失败项留在快照里可以再试；
+        /// 删的是当前歌单、而主窗体仍没有关联时，把关联接回来。
+        /// </para>
+        /// </summary>
+        internal int RestoreDeletedPlaylists()
+        {
+            var batch = _lastLibraryDeletion;
+
+            if (batch == null || batch.Playlists.Count == 0)
+            {
+                SetStatus("没有可撤销的歌单删除");
+                return 0;
+            }
+
+            var restored = new List<string>();
+            var failures = new List<string>();
+
+            foreach (var deleted in batch.Playlists)
+            {
+                if (PlaylistLibrary.Restore(deleted, out var restoredName, out var error))
+                    restored.Add(restoredName);
+                else
+                    failures.Add($"「{deleted.Name}」：{error}");
+            }
+
+            if (restored.Count == 0)
+            {
+                Warn("撤销删除歌单失败", string.Join("\n", failures));
+                return 0;
+            }
+
+            if (!string.IsNullOrEmpty(batch.CurrentName) &&
+                string.IsNullOrEmpty(_playlists.CurrentName) &&
+                restored.Any(name => string.Equals(name, batch.CurrentName,
+                    StringComparison.CurrentCultureIgnoreCase)))
+            {
+                SetCurrentPlaylist(batch.CurrentName, _playlists.Modified);
+            }
+
+            var remaining = batch.Playlists
+                .Where(deleted => !restored.Any(name =>
+                    string.Equals(name, deleted.Name, StringComparison.CurrentCultureIgnoreCase)))
+                .ToList();
+
+            _lastLibraryDeletion = remaining.Count == 0
+                ? null
+                : new LibraryDeletionBatch(remaining, batch.CurrentName);
+
+            var message = restored.Count == 1
+                ? $"已撤销删除：恢复歌单「{restored[0]}」"
+                : $"已撤销删除：恢复 {restored.Count} 个歌单（{string.Join("、", restored)}）";
+
+            if (failures.Count > 0)
+            {
+                message += $"；另有 {failures.Count} 个没能恢复：{string.Join("；", failures)}";
+            }
+
+            SetStatus(message);
+            return restored.Count;
+        }
+
+        /// <summary>给冒烟测试用：跳过确认框删除指定歌单。</summary>
+        internal bool DeletePlaylistForTest(string name) => DeletePlaylist(name, confirm: false);
+
+        /// <summary>给冒烟测试用：走真实的撤销删除路径。</summary>
+        internal int RestoreDeletedPlaylistsForTest() => RestoreDeletedPlaylists();
+
+        internal bool HasLibraryDeletionForTest => _lastLibraryDeletion is { Playlists.Count: > 0 };
 
         /// <summary>给新歌单起个默认名：优先"当前歌单的副本"，否则用第一项所在的文件夹名。</summary>
         private string SuggestPlaylistName()
@@ -684,6 +795,12 @@ namespace 播放器
                 _playlists.CurrentName.Length > 0 ? _playlists.CurrentName : null);
 
             if (result == null) return;
+
+            // 1.34.0：窗口里删过、没来得及撤销的歌单，交给主窗体接手（一级）。
+            if (result.Deleted.Count > 0)
+            {
+                _lastLibraryDeletion = new LibraryDeletionBatch(result.Deleted, result.DeletedCurrentName);
+            }
 
             // 窗口里可能把当前歌单改名或删掉了：关联跟着更新，
             // 否则"当前歌单"会指向一个不存在的名字。

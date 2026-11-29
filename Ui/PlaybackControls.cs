@@ -36,6 +36,9 @@ namespace 播放器.Ui
         private readonly Button _next;
         private readonly Button _stop;
 
+        /// <summary>全屏浮条只要三个按钮（上一首 / 播放暂停 / 下一首），不要停止。</summary>
+        private readonly bool _showStop;
+
         private bool _playing;
         private Color _iconColor = Color.White;
         private Color _buttonBack = Color.Transparent;
@@ -44,8 +47,10 @@ namespace 播放器.Ui
         /// <summary>接上命令层之后的执行入口（未接时退回下面那四个事件）。</summary>
         private Action<PlayerCommandId>? _execute;
 
-        public PlaybackControls()
+        public PlaybackControls(bool showStop = true)
         {
+            _showStop = showStop;
+
             DoubleBuffered = true;
             BackColor = Color.Transparent;
 
@@ -53,6 +58,7 @@ namespace 播放器.Ui
             _playPause = CreateButton("pcPlayPause", "播放 / 暂停");
             _next = CreateButton("pcNext", "下一首");
             _stop = CreateButton("pcStop", "停止");
+            _stop.Visible = showStop;
 
             _previous.Click += (s, e) => Invoke(PlayerCommandId.Previous, PreviousRequested);
             _playPause.Click += (s, e) => Invoke(PlayerCommandId.PlayPause, PlayPauseRequested);
@@ -101,6 +107,11 @@ namespace 播放器.Ui
 
         internal IReadOnlyList<Button> Buttons => new[] { _previous, _playPause, _next, _stop };
 
+        /// <summary>当前实际参与的按钮（全屏浮条里是 3 个，不含停止）。</summary>
+        internal IReadOnlyList<Button> VisibleButtons => _showStop
+            ? new[] { _previous, _playPause, _next, _stop }
+            : new[] { _previous, _playPause, _next };
+
         /// <summary>
         /// 按"有没有媒体 / 在不在播 / 列表空不空"更新可用状态与图标。
         /// <para>规则与工具栏一致：播放看"有媒体或有列表项"、停止看"有媒体"、上一首 / 下一首看"有列表项"。</para>
@@ -124,12 +135,12 @@ namespace 播放器.Ui
             UpdateIcons();
         }
 
-        public void ApplyPalette(ThemePalette palette)
+        public void ApplyPalette(ThemePalette palette, Color? background = null, Color? iconColor = null)
         {
-            BackColor = palette.PanelBack;
+            BackColor = background ?? palette.PanelBack;
 
-            _iconColor = palette.ListFore;
-            _buttonBack = palette.PanelBack;
+            _iconColor = iconColor ?? palette.ListFore;
+            _buttonBack = BackColor;
             _hoverBack = palette.MenuHoverBack;
 
             foreach (var button in Buttons)
@@ -205,12 +216,13 @@ namespace 播放器.Ui
 
             var size = Math.Max(16, Scaled(LogicalButtonSize));
             var gap = Math.Max(0, Scaled(LogicalGap));
+            var visible = VisibleButtons;
 
-            var total = size * 4 + gap * 3;
+            var total = size * visible.Count + gap * Math.Max(0, visible.Count - 1);
             var x = Math.Max(0, (ClientSize.Width - total) / 2);
             var y = Math.Max(0, (ClientSize.Height - size) / 2);
 
-            foreach (var button in Buttons)
+            foreach (var button in visible)
             {
                 button.SetBounds(x, y, size, size);
                 x += size + gap;

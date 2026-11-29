@@ -300,8 +300,11 @@ namespace 播放器.Ui
         /// <summary>界面计时器每 200 ms 顺手对一次卡片尺寸（兜底，尺寸对的时候只做一次比较）。</summary>
         public void Heartbeat() => Audio.Heartbeat();
 
-        public void UpdateTransportState(bool hasMedia, bool isPlaying, bool hasItems) =>
+        public void UpdateTransportState(bool hasMedia, bool isPlaying, bool hasItems)
+        {
             Audio.UpdateTransportState(hasMedia, isPlaying, hasItems);
+            Fullscreen.UpdateTransportState(hasMedia, isPlaying, hasItems);
+        }
 
         /// <summary>把同一次算出来的时间 / 总时长推给迷你卡片与全屏进度条。</summary>
         public void UpdateProgress(long timeMilliseconds, long lengthMilliseconds)

@@ -207,6 +207,19 @@ namespace 播放器
                 items.Add(undoDelete);
             }
 
+            // 1.35.0：删除的歌单落盘到回收站，关程序 / 重启后仍能恢复。
+            var recycleCount = PlaylistRecycleBin.List().Count;
+            var recycle = new ToolStripMenuItem(recycleCount == 0
+                ? "歌单回收站（空）…"
+                : $"歌单回收站（{recycleCount}）…")
+            {
+                Name = "menuPlaylistRecycleBin",
+                ToolTipText = "查看删除过的歌单；保留 30 天 / 最多 100 条，恢复不覆盖同名歌单"
+            };
+
+            recycle.Click += (s, e) => ShowPlaylistRecycleBin();
+            items.Add(recycle);
+
             items.Add(new ToolStripSeparator());
 
             if (playlists.Count == 0)
@@ -360,6 +373,7 @@ namespace 播放器
             SetCurrentPlaylist(name, modified: false);
             UpdateWindowTitle();
             UpdateTransportState();
+            ResetPlaylistHistory();
 
             SetStatus($"已新建空歌单「{name}」，往里添加文件就行");
             AppLog.Info($"新建空歌单并切过去：{name}");
@@ -489,7 +503,8 @@ namespace 播放器
                 var answer = MessageBox.Show(
                     this,
                     $"要删除歌单「{name}」吗？\n\n"
-                    + "（只删这个歌单文件，里面的歌曲、视频一个都不会动。删完可以在歌单菜单里撤销。）",
+                    + "（只删这个歌单文件，里面的歌曲、视频一个都不会动。"
+                    + "删完会放进歌单回收站，关掉程序之后也还能恢复。）",
                     "删除歌单",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question);
@@ -540,14 +555,20 @@ namespace 播放器
             }
 
             var restored = new List<string>();
+            var restoredIds = new HashSet<string>(StringComparer.Ordinal);
             var failures = new List<string>();
 
             foreach (var deleted in batch.Playlists)
             {
                 if (PlaylistLibrary.Restore(deleted, out var restoredName, out var error))
+                {
                     restored.Add(restoredName);
+                    restoredIds.Add(deleted.Id);
+                }
                 else
+                {
                     failures.Add($"「{deleted.Name}」：{error}");
+                }
             }
 
             if (restored.Count == 0)
@@ -565,8 +586,7 @@ namespace 播放器
             }
 
             var remaining = batch.Playlists
-                .Where(deleted => !restored.Any(name =>
-                    string.Equals(name, deleted.Name, StringComparison.CurrentCultureIgnoreCase)))
+                .Where(deleted => !restoredIds.Contains(deleted.Id))
                 .ToList();
 
             _lastLibraryDeletion = remaining.Count == 0
@@ -690,6 +710,9 @@ namespace 播放器
                 SetCurrentPlaylist(name, modified: false);
                 UpdateWindowTitle();
                 UpdateTransportState();
+
+                // 替换载入不是“可撤销的列表编辑”：历史从刚载入的这份开始。
+                ResetPlaylistHistory();
             }
             else
             {
@@ -818,6 +841,54 @@ namespace 播放器
                 // 空歌单在窗口里已经建好了，这里只问一句要不要切过去（切过去 = 清空当前列表）
                 SwitchToNewPlaylist(created);
             }
+        }
+
+        /// <summary>
+        /// 打开歌单回收站（1.35.0）。恢复 / 清空之后把主窗体的“最近一次删除”批次与磁盘对账，
+        /// 避免快速撤销指向已经被清掉或已经恢复的记录。
+        /// </summary>
+        internal void ShowPlaylistRecycleBin()
+        {
+            var result = PlaylistRecycleDialog.Show(this, _palette);
+
+            if (!result.Changed) return;
+
+            var batch = _lastLibraryDeletion;
+
+            ReconcileLibraryDeletionBatch();
+
+            if (!string.IsNullOrEmpty(batch?.CurrentName)
+                && string.IsNullOrEmpty(_playlists.CurrentName)
+                && result.RestoredNames.Any(name => string.Equals(
+                    name, batch.CurrentName, StringComparison.CurrentCultureIgnoreCase)))
+            {
+                SetCurrentPlaylist(batch.CurrentName, _playlists.Modified);
+            }
+
+            if (result.Restored > 0 && result.Purged > 0)
+                SetStatus($"回收站：恢复 {result.Restored} 个、永久删除 {result.Purged} 条");
+            else if (result.Restored > 0)
+                SetStatus(result.Restored == 1
+                    ? $"已从回收站恢复歌单「{result.RestoredNames[0]}」"
+                    : $"已从回收站恢复 {result.Restored} 个歌单");
+            else
+                SetStatus($"已永久删除 {result.Purged} 条回收记录");
+        }
+
+        /// <summary>把“最近一次删除”批次里已经不在回收站的记录去掉。</summary>
+        private void ReconcileLibraryDeletionBatch()
+        {
+            if (_lastLibraryDeletion is not { } batch) return;
+
+            var live = new HashSet<string>(
+                PlaylistRecycleBin.List().Select(record => record.Id),
+                StringComparer.Ordinal);
+
+            var remaining = batch.Playlists.Where(record => live.Contains(record.Id)).ToList();
+
+            _lastLibraryDeletion = remaining.Count == 0
+                ? null
+                : new LibraryDeletionBatch(remaining, batch.CurrentName);
         }
 
         private void OpenPlaylistFolder()

@@ -294,6 +294,36 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 用一整套已存在的条目对象整体替换列表（1.35.0 的完整编辑撤销 / 重做用）。
+        /// <para>
+        /// 条目对象<b>原样保留</b>：时长、错误标记、队列标记、加入顺序都不复制、不重建。
+        /// 整批只触发一次 <see cref="ContentChanged"/>；路径索引按新顺序重建。
+        /// </para>
+        /// <para>
+        /// <paramref name="currentIndex"/> 由调用方按“当前正在播的条目在新列表里的位置”算好；
+        /// 越界或 -1 表示没有当前项。这里不猜、不按路径找。
+        /// </para>
+        /// </summary>
+        public void ReplaceAll(IReadOnlyList<PlaylistItem> items, int currentIndex)
+        {
+            if (items == null) throw new ArgumentNullException(nameof(items));
+
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (items[i] == null)
+                    throw new ArgumentException("列表里不能有空条目", nameof(items));
+            }
+
+            _items.Clear();
+            _items.AddRange(items);
+
+            CurrentIndex = currentIndex >= 0 && currentIndex < _items.Count ? currentIndex : -1;
+
+            RebuildIndex();
+            OnContentChanged();
+        }
+
+        /// <summary>
         /// 把一批条目按<b>最终位置</b>还原回列表（1.32.0 的"撤销移除"与 1.33.0 的"撤销清空"用）。
         /// <para>
         /// <paramref name="indexes"/> 是这些条目在还原之后的索引。实现是"先按索引把还原项填进

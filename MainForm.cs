@@ -204,6 +204,22 @@ namespace 播放器
             _startupArgs = startupArgs ?? Array.Empty<string>();
             _settings = AppSettings.Load();
 
+            // 1.35.0：歌单回收站按 30 天 / 100 条在启动时清一次。
+            // 失败不挡启动；记录只写日志，不打扰用户。
+            try
+            {
+                var pruned = PlaylistRecycleBin.Prune(DateTime.UtcNow);
+
+                if (pruned.Expired > 0 || pruned.Overflow > 0)
+                {
+                    AppLog.Info($"歌单回收站清理：过期 {pruned.Expired} 条、超额 {pruned.Overflow} 条");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Swallowed("启动时清理歌单回收站失败", ex);
+            }
+
             // 「启动时恢复上次播放列表」默认关：关掉时这一次启动算一次全新会话——
             // 列表 / 当前项 / "当前歌单"关联都在这里清成空（清法见 AppSettings.ForgetSession）。
             // 放在这里是因为后面所有代码（歌单关联、RestoreSession、标题）都直接读这几项，
@@ -284,6 +300,9 @@ namespace 播放器
             }
 
             HandleStartupFiles();
+
+            // 启动恢复与命令行带进来的文件不算“用户刚编辑过”：历史从当前列表开始。
+            ResetPlaylistHistory();
 
             UpdateTransportState();
             UpdateWindowTitle();

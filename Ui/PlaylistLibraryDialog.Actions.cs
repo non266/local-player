@@ -141,7 +141,8 @@ namespace 播放器.Ui
 
                 var answer = MessageBox.Show(
                     this,
-                    what + "\n\n（只删这些歌单文件，里面的歌曲、视频一个都不会动。）",
+                    what + "\n\n（只删这些歌单文件，里面的歌曲、视频一个都不会动。"
+                    + "删完会放进歌单回收站，关掉程序之后也还能恢复。）",
                     "删除歌单",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question);
@@ -189,8 +190,9 @@ namespace 播放器.Ui
             Reload();
 
             _note = deletedNames.Count == 1
-                ? $"已删除歌单「{deletedNames[0]}」；可点「撤销删除」恢复。"
-                : $"已删除 {deletedNames.Count} 个歌单：{string.Join("、", deletedNames)}；可点「撤销删除」恢复。";
+                ? $"已删除歌单「{deletedNames[0]}」；可点「撤销删除」恢复，也已放进歌单回收站。"
+                : $"已删除 {deletedNames.Count} 个歌单：{string.Join("、", deletedNames)}；"
+                  + "可点「撤销删除」恢复，也已放进歌单回收站。";
 
             if (failures.Count > 0)
             {

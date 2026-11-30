@@ -288,12 +288,12 @@ Assert-Contains "README.md" $readme "整批上移下移与拖动" "播放列表�
 Assert-Contains "README.md" $readme "Ctrl+Z" "撤销移除的固定键要写出来"
 Assert-Absent "README.md" $readme "拖动换位仍只对一项" "1.32.0 起多选可以整批上移 / 下移 / 拖动"
 Assert-Absent "docs\参考手册.md" $reference "上移、下移与拖动换位仍只对" "1.32.0 起多选可以整批移动，旧限制句不能留着"
-Assert-Contains "docs\参考手册.md" $reference "撤销最近一次移除" "参考手册要写 `Ctrl+Z` 撤销的口径"
+Assert-Contains "docs\参考手册.md" $reference "添加 / 移除 / 清空 / 移动 / 排序" "参考手册要写 `Ctrl+Z` 撤销的口径"
 
 # 1.33.0：清空也纳入撤销；歌单库多选整批拖动；批量添加会标「未保存」。
 Assert-Contains "README.md" $readme "撤销清空" "README 要写 `Ctrl+Z` 也能撤销清空"
 Assert-Contains "README.md" $readme "多选按块拖动排序" "README 的歌单库要写多选整批拖动"
-Assert-Contains "docs\介绍.md" $intro "撤销最近一次移除或清空" "介绍要写清空撤销的口径"
+Assert-Contains "docs\介绍.md" $intro "添加 / 移除 / 清空 / 移动 / 排序" "介绍要写完整撤销矩阵"
 Assert-Contains "docs\介绍.md" $intro "歌单窗口多选整批拖动" "介绍要写歌单库整批拖动"
 Assert-Contains "docs\参考手册.md" $reference "撤销清空（恢复 N 项）" "参考手册要写清空撤销的菜单文案"
 Assert-Contains "docs\参考手册.md" $reference "歌单窗口里的拖拽换位支持多选按块移动" "参考手册要写歌单库整批拖动"
@@ -303,14 +303,26 @@ Assert-Absent "docs\参考手册.md" $reference "拖拽换位只认" "1.33.0 起
 # 1.34.0：歌单库删除撤销、多级撤销 / 重做、手动检查更新、全屏播放控件。
 Assert-Contains "README.md" $readme "撤销删除" "README 要写歌单库删除可撤销"
 Assert-Contains "README.md" $readme "Ctrl+Y" "README 要写重做键"
-Assert-Contains "docs\介绍.md" $intro "歌单库删除撤销" "介绍要写歌单库删除撤销的边界"
+Assert-Contains "docs\介绍.md" $intro "歌单回收站" "介绍要写歌单回收站的边界"
 Assert-Contains "docs\介绍.md" $intro "Ctrl+Y" "介绍要写重做键"
-Assert-Contains "docs\参考手册.md" $reference "删除可以撤销" "参考手册要写歌单库删除撤销"
+Assert-Contains "docs\参考手册.md" $reference "删除进回收站" "参考手册要写歌单回收站"
 Assert-Contains "docs\参考手册.md" $reference "Ctrl+Y" "参考手册要写重做键"
 Assert-Absent "docs\参考手册.md" $reference "只保留一级" "1.34.0 起撤销最多 8 步，旧限制句不能留着"
 Assert-Contains "README.md" $readme "检查更新" "README 要写手动检查更新"
 Assert-Contains "docs\介绍.md" $intro "检查更新" "介绍要写手动检查更新"
 Assert-Contains "docs\参考手册.md" $reference "全屏播放控件" "参考手册要写全屏播放控件"
+
+# 1.35.0：歌单回收站持久化 + 播放列表完整撤销 / 重做。
+Assert-Contains "README.md" $readme "歌单回收站" "README 要写歌单回收站"
+Assert-Contains "README.md" $readme "撤销添加" "README 要写撤销覆盖添加"
+Assert-Contains "docs\介绍.md" $intro "歌单回收站" "介绍要写歌单回收站"
+Assert-Contains "docs\介绍.md" $intro "添加 / 移除 / 清空 / 移动 / 排序" "介绍要写完整撤销矩阵"
+Assert-Contains "docs\参考手册.md" $reference "歌单回收站" "参考手册要写歌单回收站"
+Assert-Contains "docs\参考手册.md" $reference "30 天 / 最多 100 条" "参考手册要写回收站保留策略"
+Assert-Contains "docs\参考手册.md" $reference "添加 / 移除 / 清空 / 移动 / 排序" "参考手册要写完整撤销矩阵"
+Assert-Absent "docs\参考手册.md" $reference "一级、只在本次窗口" "1.35.0 起删除进回收站，旧的一级 / 会话内限制句不能留着"
+Assert-Absent "README.md" $readme "撤销最近一次移除或清空" "1.35.0 起撤销覆盖添加 / 移除 / 清空 / 移动 / 排序，旧口径不能留着"
+Assert-Absent "docs\介绍.md" $intro "只在本次程序会话内" "1.35.0 起回收站落盘，旧的会话内限制句不能留着"
 
 # ---------------------------------------------------------------- 摘要
 

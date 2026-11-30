@@ -63,39 +63,36 @@ namespace 播放器
         private bool _playlistSummaryDirty;
 
         /// <summary>
-        /// 撤销 / 重做栈（1.32.0 只有一级，1.34.0 扩到最多 8 步）。
+        /// 撤销 / 重做历史（1.32.0 一级、1.34.0 多级；1.35.0 覆盖添加 / 移除 / 清空 / 移动 / 排序）。
         /// <para>
-        /// 只保存"移除 / 清空"这两类破坏性操作；任何别的列表内容变化都会把两栈一起清空。
-        /// 撤销把快照移到重做栈，重做再移回来；新的一次移除 / 清空只清重做栈。
+        /// 历史只在内存里；最多 8 步。新增 / 移除 / 清空 / 移动 / 排序由
+        /// <see cref="PlaylistEditHistory"/> 管进出，本类只负责捕获状态与应用状态。
         /// </para>
         /// </summary>
-        private readonly List<PlaylistUndoSnapshot> _playlistUndo = new List<PlaylistUndoSnapshot>();
+        private readonly PlaylistEditHistory _playlistHistory = new PlaylistEditHistory();
 
-        private readonly List<PlaylistUndoSnapshot> _playlistRedo = new List<PlaylistUndoSnapshot>();
+        /// <summary>上一次记录 / 重置之后的列表状态；紧接着的内容变化与它比较。</summary>
+        private PlaylistEditState? _playlistEditBaseline;
 
-        private const int PlaylistUndoLimit = 8;
+        /// <summary>应用撤销 / 重做、启动恢复、替换载入时禁止记录。</summary>
+        private bool _suppressPlaylistHistory;
 
-        /// <summary>移除 / 清空 / 撤销自己触发的 <see cref="Playlist.ContentChanged"/> 不能把刚存下的快照清掉。</summary>
-        private bool _suppressUndoInvalidation;
+        /// <summary>当前同步编辑事务的嵌套深度（移除 / 清空 / 移动 / 排序）。</summary>
+        private int _playlistEditDepth;
+
+        /// <summary>当前事务的类型。</summary>
+        private PlaylistEditKind _playlistEditKind = PlaylistEditKind.Other;
+
+        /// <summary>当前事务开始前的状态。</summary>
+        private PlaylistEditState? _playlistEditBefore;
+
+        /// <summary>当前事务里出过异常：结束后不记录半截状态。</summary>
+        private bool _playlistEditFailed;
 
         /// <summary>右键菜单里的「撤销 / 重做」，运行时插进去（与「找出重复项」同一做法）。</summary>
         private ToolStripMenuItem? _cmsUndo;
 
         private ToolStripMenuItem? _cmsRedo;
-
-        private enum PlaylistUndoKind
-        {
-            /// <summary>从列表移除若干项。</summary>
-            Removal,
-
-            /// <summary>清空整个列表。</summary>
-            Clear
-        }
-
-        private sealed record PlaylistUndoSnapshot(
-            PlaylistUndoKind Kind,
-            IReadOnlyList<PlaylistItem> Items,
-            IReadOnlyList<int> Indexes);
 
         /// <summary>
         /// 整建了几次（1.18.0，冒烟测试用）。
@@ -976,35 +973,30 @@ namespace 播放器
                 return;
             }
 
-            // 移除正在播放的项时停止播放，避免"列表里没有但仍在响"的困惑状态。
-            if (selected.Contains(_playlist.CurrentIndex))
-            {
-                _engine.Stop();
-                UpdateWindowTitle();
-            }
+            BeginPlaylistEdit(PlaylistEditKind.Removal);
 
-            // 快照必须在改模型之前取：条目对象要原样放回去，索引也要记"原来在哪"。
-            var snapshot = new PlaylistUndoSnapshot(
-                PlaylistUndoKind.Removal,
-                selected.Select(index => _playlist.Items[index]).ToList(),
-                selected.ToList());
-
-            // 先清选中再改模型：RemoveMany 会触发整体重建，而重建会按"旧索引"还原选中项；
-            // 不清的话，删掉第 2、4 项之后会选中原本第 3、5 项——看起来像随机跳选。
-            listViewPlaylist.SelectedIndices.Clear();
-
-            // 这次 ContentChanged 是我们自己发的，不能把刚存下的快照清掉。
-            _suppressUndoInvalidation = true;
+            var success = false;
             try
             {
+                // 移除正在播放的项时停止播放，避免"列表里没有但仍在响"的困惑状态。
+                if (selected.Contains(_playlist.CurrentIndex))
+                {
+                    _engine.Stop();
+                    UpdateWindowTitle();
+                }
+
+                // 先清选中再改模型：RemoveMany 会触发整体重建，而重建会按"旧索引"还原选中项；
+                // 不清的话，删掉第 2、4 项之后会选中原本第 3、5 项——看起来像随机跳选。
+                listViewPlaylist.SelectedIndices.Clear();
+
                 _playlist.RemoveMany(selected);
+                success = true;
             }
             finally
             {
-                _suppressUndoInvalidation = false;
+                EndPlaylistEdit(success);
             }
 
-            PushPlaylistUndo(snapshot);
             SetStatus($"已从播放列表移除 {selected.Count} 项（Ctrl+Z 可撤销）");
         }
 
@@ -1058,19 +1050,32 @@ namespace 播放器
                 insertBefore = last + 2;
             }
 
-            listViewPlaylist.SelectedIndices.Clear();
-            var moved = _playlist.MoveMany(selected, insertBefore);
+            BeginPlaylistEdit(PlaylistEditKind.Move);
 
-            if (moved.Count == 0)
+            var success = false;
+            try
             {
-                SelectPlaylistIndices(selected);
-                return;
-            }
+                listViewPlaylist.SelectedIndices.Clear();
+                var moved = _playlist.MoveMany(selected, insertBefore);
 
-            // 手工换位之后"原始顺序"已经变了，排序菜单不能再指着旧的字段。
-            ResetSortToAddedOrder();
-            SelectPlaylistIndices(moved);
-            SetStatus(moved.Count > 1 ? $"已移动 {moved.Count} 项" : "已调整顺序");
+                if (moved.Count == 0)
+                {
+                    SelectPlaylistIndices(selected);
+                    success = true;
+                    return;
+                }
+
+                // 手工换位之后"原始顺序"已经变了，排序菜单不能再指着旧的字段。
+                ResetSortToAddedOrder();
+                SelectPlaylistIndices(moved);
+                success = true;
+
+                SetStatus(moved.Count > 1 ? $"已移动 {moved.Count} 项" : "已调整顺序");
+            }
+            finally
+            {
+                EndPlaylistEdit(success);
+            }
         }
 
         /// <summary>按一组模型索引选中并滚动到最后一个可见行（1.32.0 的整批移动 / 撤销共用）。</summary>
@@ -1093,176 +1098,294 @@ namespace 播放器
             lastRow?.EnsureVisible();
         }
 
-        /// <summary>把一次新的破坏性操作压进撤销栈，并清空重做栈。</summary>
-        private void PushPlaylistUndo(PlaylistUndoSnapshot snapshot)
+        /// <summary>捕获当前列表状态（条目引用、当前项、选中项、播放路径、排序依据）。</summary>
+        private PlaylistEditState CapturePlaylistEditState()
         {
-            _playlistUndo.Add(snapshot);
+            var selected = GetSelectedPlaylistIndices()
+                .Where(index => index >= 0 && index < _playlist.Count)
+                .Select(index => _playlist.Items[index])
+                .ToList();
 
-            if (_playlistUndo.Count > PlaylistUndoLimit)
-                _playlistUndo.RemoveAt(0);
-
-            _playlistRedo.Clear();
-        }
-
-        /// <summary>重做成功之后把快照放回撤销栈（不能再清一次重做栈）。</summary>
-        private void PushPlaylistUndoFromRedo(PlaylistUndoSnapshot snapshot)
-        {
-            _playlistUndo.Add(snapshot);
-
-            if (_playlistUndo.Count > PlaylistUndoLimit)
-                _playlistUndo.RemoveAt(0);
+            return new PlaylistEditState(
+                _playlist.Items.ToList(),
+                _playlist.Current,
+                selected,
+                _engine.CurrentPath,
+                _workspace.SortField,
+                _workspace.SortDescending);
         }
 
         /// <summary>
-        /// 把最近一次移除 / 清空的条目放回原位置（1.34.0 起最多 8 步；不恢复播放）。
-        /// <para>
-        /// 移除与清空区别只在恢复后的选择：移除恢复选中的那几项，
-        /// 清空不选中任何行——用户清空时并没有在做"选中"这个动作。
-        /// </para>
+        /// 清空历史，并把当前列表设成新基线（启动恢复 / 替换载入 / 新歌单切空之后用）。
         /// </summary>
-        private void UndoLastPlaylistEdit()
+        private void ResetPlaylistHistory()
         {
-            var snapshot = _playlistUndo.Count > 0 ? _playlistUndo[^1] : null;
+            _playlistHistory.Clear();
+            _playlistEditDepth = 0;
+            _playlistEditBefore = null;
+            _playlistEditKind = PlaylistEditKind.Other;
+            _playlistEditFailed = false;
+            _playlistEditBaseline = CapturePlaylistEditState();
+        }
 
-            if (snapshot == null || snapshot.Items.Count == 0)
+        /// <summary>开始一次同步编辑事务：先记住编辑前的状态，结束后一次记录。</summary>
+        private void BeginPlaylistEdit(PlaylistEditKind kind)
+        {
+            if (_playlistEditDepth == 0)
             {
-                SetStatus("没有可撤销的移除");
-                return;
+                _playlistEditBefore = CapturePlaylistEditState();
+                _playlistEditKind = kind;
+                _playlistEditFailed = false;
             }
 
-            var wasClear = snapshot.Kind == PlaylistUndoKind.Clear;
+            _playlistEditDepth++;
+        }
 
-            listViewPlaylist.SelectedIndices.Clear();
+        /// <summary>结束同步编辑事务；失败的事务只更新基线，不留下半截历史。</summary>
+        private void EndPlaylistEdit(bool success = true)
+        {
+            if (_playlistEditDepth <= 0) return;
 
-            IReadOnlyList<int> restored;
+            _playlistEditDepth--;
 
-            _suppressUndoInvalidation = true;
+            if (!success) _playlistEditFailed = true;
+            if (_playlistEditDepth > 0) return;
+
+            var before = _playlistEditBefore;
+            var after = CapturePlaylistEditState();
+
+            _playlistEditBefore = null;
+
+            if (!_playlistEditFailed && before != null && !_suppressPlaylistHistory)
+                _playlistHistory.Record(_playlistEditKind, before, after);
+
+            _playlistEditKind = PlaylistEditKind.Other;
+            _playlistEditFailed = false;
+            _playlistEditBaseline = after;
+        }
+
+        /// <summary>
+        /// 把历史状态应用到列表。播放：只有引擎还在播同一条路径时才保留“当前项”；
+        /// 目标里已经没有那条路径就停播并置 -1，绝不重新起播。
+        /// </summary>
+        private void ApplyPlaylistEditState(PlaylistEditState state, bool restoreSelection)
+        {
+            var playing = _engine.CurrentPath;
+            var currentIndex = -1;
+
+            if (!string.IsNullOrEmpty(playing))
+            {
+                for (var i = 0; i < state.Items.Count; i++)
+                {
+                    if (!string.Equals(state.Items[i].FilePath, playing, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    currentIndex = i;
+                    break;
+                }
+            }
+
+            if (currentIndex < 0 && _engine.HasMedia) _engine.Stop();
+
+            _suppressPlaylistHistory = true;
             try
             {
-                restored = _playlist.InsertRestored(snapshot.Items, snapshot.Indexes);
-            }
-            catch (Exception ex)
-            {
-                // 快照与当前列表对不上：保留撤销栈，让用户至少还能再试 / 重做。
-                AppLog.Swallowed("撤销失败：快照与当前列表对不上", ex);
-                SetStatus("撤销失败：列表内容已经变了");
-                return;
+                _playlist.ReplaceAll(state.Items, currentIndex);
+                _workspace.RestoreSortState(state.SortField, state.SortDescending);
+                ApplySortMenu();
             }
             finally
             {
-                _suppressUndoInvalidation = false;
+                _suppressPlaylistHistory = false;
             }
 
-            _playlistUndo.RemoveAt(_playlistUndo.Count - 1);
-            _playlistRedo.Add(snapshot);
-
-            if (wasClear)
+            if (restoreSelection)
             {
-                // 清空撤销不恢复选中；滚动回到第一项，让用户看见恢复出来的整张表。
+                SelectPlaylistIndicesByItems(state.SelectedItems);
+            }
+            else
+            {
                 listViewPlaylist.SelectedIndices.Clear();
-                if (listViewPlaylist.Items.Count > 0)
-                    listViewPlaylist.TopItem = listViewPlaylist.Items[0];
+            }
 
-                SetStatus($"已撤销清空：恢复 {restored.Count} 项（不恢复播放；还可撤销 {_playlistUndo.Count} 步）");
+            _playlistEditBaseline = CapturePlaylistEditState();
+
+            UpdateWindowTitle();
+            UpdateTransportState();
+        }
+
+        /// <summary>按对象引用选中条目（排序之后不能按旧索引选，否则选到的是别人）。</summary>
+        private void SelectPlaylistIndicesByItems(IReadOnlyList<PlaylistItem> items)
+        {
+            if (items.Count == 0)
+            {
+                listViewPlaylist.SelectedIndices.Clear();
                 return;
             }
 
-            SelectPlaylistIndices(restored);
-            SetStatus($"已撤销移除：恢复 {restored.Count} 项（不恢复播放；还可撤销 {_playlistUndo.Count} 步）");
+            var wanted = new HashSet<PlaylistItem>(items, ReferenceEqualityComparer.Instance);
+            var indexes = new List<int>();
+
+            for (var i = 0; i < _playlist.Count; i++)
+            {
+                if (wanted.Contains(_playlist.Items[i])) indexes.Add(i);
+            }
+
+            SelectPlaylistIndices(indexes);
         }
 
-        /// <summary>
-        /// 重做最近一次被撤销的移除 / 清空（1.34.0）。不弹确认框，也不恢复播放。
-        /// <para>移除重做前先核对那几个索引上还是不是同一批对象；对不上就说明列表已经变了。</para>
-        /// </summary>
+        /// <summary>撤销最近一次编辑（1.35.0：添加 / 移除 / 清空 / 移动 / 排序；不恢复播放）。</summary>
+        private void UndoLastPlaylistEdit()
+        {
+            if (!_playlistHistory.TryUndo(out var entry) || entry == null)
+            {
+                SetStatus("没有可撤销的编辑");
+                return;
+            }
+
+            ApplyPlaylistEditState(
+                entry.Before,
+                restoreSelection: entry.Kind != PlaylistEditKind.Clear
+                                  && entry.Kind != PlaylistEditKind.Add);
+
+            var remaining = _playlistHistory.UndoDepth;
+            var suffix = remaining > 0
+                ? $"（不恢复播放；还可撤销 {remaining} 步）"
+                : "（不恢复播放；没有更早的步骤了）";
+
+            SetStatus(DescribeUndoStatus(entry) + suffix);
+        }
+
+        /// <summary>重做最近一次被撤销的编辑；不弹确认框，也不恢复播放。</summary>
         private void RedoPlaylistEdit()
         {
-            var snapshot = _playlistRedo.Count > 0 ? _playlistRedo[^1] : null;
-
-            if (snapshot == null || snapshot.Items.Count == 0)
+            if (!_playlistHistory.TryRedo(out var entry) || entry == null)
             {
                 SetStatus("没有可重做的操作");
                 return;
             }
 
-            if (snapshot.Kind == PlaylistUndoKind.Removal && !RedoIndexesMatch(snapshot))
+            if (entry.Kind == PlaylistEditKind.Clear)
             {
-                _playlistRedo.Clear();
-                SetStatus("无法重做：列表内容已经变了");
-                return;
+                _scanner.ClearPending();
+                ClearPlaylistFilter();
             }
 
-            _playlistRedo.RemoveAt(_playlistRedo.Count - 1);
-            listViewPlaylist.SelectedIndices.Clear();
+            ApplyPlaylistEditState(
+                entry.After,
+                restoreSelection: entry.Kind != PlaylistEditKind.Clear);
 
-            _suppressUndoInvalidation = true;
-            try
-            {
-                if (snapshot.Kind == PlaylistUndoKind.Clear)
-                {
-                    _engine.Stop();
-                    _scanner.ClearPending();
-                    _playlist.Clear();
-                    ClearPlaylistFilter();
-                }
-                else
-                {
-                    if (snapshot.Indexes.Contains(_playlist.CurrentIndex))
-                    {
-                        _engine.Stop();
-                        UpdateWindowTitle();
-                    }
-
-                    _playlist.RemoveMany(snapshot.Indexes);
-                }
-            }
-            finally
-            {
-                _suppressUndoInvalidation = false;
-            }
-
-            PushPlaylistUndoFromRedo(snapshot);
-
-            if (snapshot.Kind == PlaylistUndoKind.Clear)
-            {
-                UpdateWindowTitle();
-                UpdateTransportState();
-                SetStatus($"已重做清空：清掉 {snapshot.Items.Count} 项（不恢复播放）");
-                return;
-            }
-
-            SetStatus($"已重做移除：移除 {snapshot.Items.Count} 项（不恢复播放）");
+            SetStatus(DescribeRedoStatus(entry) + "（不恢复播放）");
         }
 
-        /// <summary>重做移除之前核对：那些索引上必须还是快照里同一批对象。</summary>
-        private bool RedoIndexesMatch(PlaylistUndoSnapshot snapshot)
+        private static string DescribeUndo(PlaylistEditEntry entry)
         {
-            if (snapshot.Indexes.Count != snapshot.Items.Count) return false;
+            var before = entry.Before.Items.Count;
+            var after = entry.After.Items.Count;
 
-            for (var i = 0; i < snapshot.Items.Count; i++)
+            return entry.Kind switch
             {
-                var index = snapshot.Indexes[i];
-
-                if (index < 0 || index >= _playlist.Count) return false;
-                if (!ReferenceEquals(_playlist.Items[index], snapshot.Items[i])) return false;
-            }
-
-            return true;
+                PlaylistEditKind.Add => $"撤销添加 {Math.Max(0, after - before)} 项",
+                PlaylistEditKind.Removal => $"撤销移除 {Math.Max(0, before - after)} 项",
+                PlaylistEditKind.Clear => $"撤销清空（恢复 {before} 项）",
+                PlaylistEditKind.Move => "撤销移动",
+                PlaylistEditKind.Sort => "撤销排序",
+                _ => "撤销上一步编辑"
+            };
         }
 
-        /// <summary>列表内容变了（不是我们自己的移除 / 清空 / 撤销 / 重做）→ 撤销与重做都作废。</summary>
+        private static string DescribeRedo(PlaylistEditEntry entry)
+        {
+            var before = entry.Before.Items.Count;
+            var after = entry.After.Items.Count;
+
+            return entry.Kind switch
+            {
+                PlaylistEditKind.Add => $"重做添加 {Math.Max(0, after - before)} 项",
+                PlaylistEditKind.Removal => $"重做移除 {Math.Max(0, before - after)} 项",
+                PlaylistEditKind.Clear => $"重做清空（清掉 {before} 项）",
+                PlaylistEditKind.Move => "重做移动",
+                PlaylistEditKind.Sort => "重做排序",
+                _ => "重做上一步编辑"
+            };
+        }
+
+        private static string DescribeUndoStatus(PlaylistEditEntry entry)
+        {
+            var before = entry.Before.Items.Count;
+            var after = entry.After.Items.Count;
+
+            return entry.Kind switch
+            {
+                PlaylistEditKind.Add => $"已撤销添加：移除 {Math.Max(0, after - before)} 项",
+                PlaylistEditKind.Removal => $"已撤销移除：恢复 {Math.Max(0, before - after)} 项",
+                PlaylistEditKind.Clear => $"已撤销清空：恢复 {before} 项",
+                PlaylistEditKind.Move => "已撤销移动",
+                PlaylistEditKind.Sort => "已撤销排序",
+                _ => "已撤销上一步编辑"
+            };
+        }
+
+        private static string DescribeRedoStatus(PlaylistEditEntry entry)
+        {
+            var before = entry.Before.Items.Count;
+            var after = entry.After.Items.Count;
+
+            return entry.Kind switch
+            {
+                PlaylistEditKind.Add => $"已重做添加：加回 {Math.Max(0, after - before)} 项",
+                PlaylistEditKind.Removal => $"已重做移除：移除 {Math.Max(0, before - after)} 项",
+                PlaylistEditKind.Clear => $"已重做清空：清掉 {before} 项",
+                PlaylistEditKind.Move => "已重做移动",
+                PlaylistEditKind.Sort => "已重做排序",
+                _ => "已重做上一步编辑"
+            };
+        }
+
+        /// <summary>
+        /// 列表内容变化（1.35.0）：事务内不逐条记录；事务外只有“添加”自动记一步。
+        /// <para>
+        /// 同条数、又不是显式事务的变化（DVD 换 MRL 之类内部路径调整）不当作可撤销编辑，
+        /// 沿用旧行为清空两栈，免得用户按 Ctrl+Z 撤出一堆看不懂的东西。
+        /// </para>
+        /// </summary>
         private void OnPlaylistContentChangedForUndo(object? sender, EventArgs e)
         {
-            if (_suppressUndoInvalidation) return;
+            if (_suppressPlaylistHistory || _playlistEditDepth > 0) return;
 
-            _playlistUndo.Clear();
-            _playlistRedo.Clear();
+            var after = CapturePlaylistEditState();
+
+            if (_playlistEditBaseline == null)
+            {
+                _playlistEditBaseline = after;
+                return;
+            }
+
+            var before = _playlistEditBaseline;
+
+            if (after.Items.Count > before.Items.Count)
+            {
+                _playlistHistory.Record(PlaylistEditKind.Add, before, after);
+            }
+            else if (after.Items.Count < before.Items.Count)
+            {
+                _playlistHistory.Record(
+                    after.Items.Count == 0 ? PlaylistEditKind.Clear : PlaylistEditKind.Removal,
+                    before,
+                    after);
+            }
+            else
+            {
+                _playlistHistory.Clear();
+            }
+
+            _playlistEditBaseline = after;
         }
 
         private void ClearPlaylist() => ClearPlaylist(confirm: true);
 
         /// <summary>
-        /// 清空列表，并把"清空前"的整份内容压进撤销栈（1.34.0 最多 8 步）。
+        /// 清空列表，并把“清空前”的整份内容记进编辑历史（1.35.0 最多 8 步）。
         /// <para>
         /// 确认框保留：撤销是确认误点之后的第二道安全网，不是取消确认。
         /// 清空后不恢复播放、不恢复选中；测试用 <paramref name="confirm"/> = false 跳过模态框。
@@ -1284,30 +1407,27 @@ namespace 播放器
                 if (answer != DialogResult.Yes) return;
             }
 
-            var snapshot = new PlaylistUndoSnapshot(
-                PlaylistUndoKind.Clear,
-                _playlist.Items.ToList(),
-                Enumerable.Range(0, _playlist.Count).ToList());
+            var count = _playlist.Count;
 
-            _engine.Stop();
-            _scanner.ClearPending();
+            BeginPlaylistEdit(PlaylistEditKind.Clear);
 
-            _suppressUndoInvalidation = true;
+            var success = false;
             try
             {
+                _engine.Stop();
+                _scanner.ClearPending();
                 _playlist.Clear();
+                ClearPlaylistFilter();
+                success = true;
             }
             finally
             {
-                _suppressUndoInvalidation = false;
+                EndPlaylistEdit(success);
             }
-
-            PushPlaylistUndo(snapshot);
-            ClearPlaylistFilter();
 
             UpdateWindowTitle();
             UpdateTransportState();
-            SetStatus($"播放列表已清空（Ctrl+Z 可撤销，恢复 {snapshot.Items.Count} 项；最多保留 8 步）");
+            SetStatus($"播放列表已清空（Ctrl+Z 可撤销，恢复 {count} 项；最多保留 8 步）");
         }
 
         private void OnPlaylistDoubleClick(object? sender, EventArgs e)
@@ -1473,27 +1593,25 @@ namespace 播放器
 
             if (_cmsUndo != null)
             {
-                var snapshot = _playlistUndo.Count > 0 ? _playlistUndo[^1] : null;
-                var steps = _playlistUndo.Count > 1 ? $"（共 {_playlistUndo.Count} 步）" : string.Empty;
+                var entry = _playlistHistory.PeekUndo;
+                var steps = _playlistHistory.UndoDepth > 1
+                    ? $"（共 {_playlistHistory.UndoDepth} 步）"
+                    : string.Empty;
 
-                _cmsUndo.Enabled = snapshot != null;
-                _cmsUndo.Text = snapshot == null
+                _cmsUndo.Enabled = entry != null;
+                _cmsUndo.Text = entry == null
                     ? "撤销(&Z)"
-                    : snapshot.Kind == PlaylistUndoKind.Clear
-                        ? $"撤销清空（恢复 {snapshot.Items.Count} 项）{steps}(&Z)"
-                        : $"撤销移除 {snapshot.Items.Count} 项{steps}(&Z)";
+                    : $"{DescribeUndo(entry)}{steps}(&Z)";
             }
 
             if (_cmsRedo != null)
             {
-                var snapshot = _playlistRedo.Count > 0 ? _playlistRedo[^1] : null;
+                var entry = _playlistHistory.PeekRedo;
 
-                _cmsRedo.Enabled = snapshot != null;
-                _cmsRedo.Text = snapshot == null
+                _cmsRedo.Enabled = entry != null;
+                _cmsRedo.Text = entry == null
                     ? "重做(&Y)"
-                    : snapshot.Kind == PlaylistUndoKind.Clear
-                        ? $"重做清空（清掉 {snapshot.Items.Count} 项）(&Y)"
-                        : $"重做移除 {snapshot.Items.Count} 项(&Y)";
+                    : $"{DescribeRedo(entry)}(&Y)";
             }
         }
 
@@ -1503,13 +1621,17 @@ namespace 播放器
 
         internal void UpdatePlaylistSelectionMenuForTest() => UpdatePlaylistSelectionMenu();
 
-        internal bool CanUndoPlaylistEditForTest => _playlistUndo.Count > 0;
+        internal bool CanUndoPlaylistEditForTest => _playlistHistory.CanUndo;
 
-        internal bool CanRedoPlaylistEditForTest => _playlistRedo.Count > 0;
+        internal bool CanRedoPlaylistEditForTest => _playlistHistory.CanRedo;
 
-        internal int PlaylistUndoDepthForTest => _playlistUndo.Count;
+        internal int PlaylistUndoDepthForTest => _playlistHistory.UndoDepth;
 
-        internal int PlaylistRedoDepthForTest => _playlistRedo.Count;
+        internal int PlaylistRedoDepthForTest => _playlistHistory.RedoDepth;
+
+        internal PlaylistSortField PlaylistSortFieldForTest => _workspace.SortField;
+
+        internal bool PlaylistSortDescendingForTest => _workspace.SortDescending;
 
         internal void ClearPlaylistForTest() => ClearPlaylist(confirm: false);
 
@@ -1559,7 +1681,8 @@ namespace 播放器
         }
 
         /// <summary>
-        /// 在右键菜单里加「撤销 / 重做」（1.32.0 撤销；1.34.0 多级 + 重做）。
+        /// 在右键菜单里加「撤销 / 重做」（1.32.0 撤销；1.34.0 多级 + 重做；
+        /// 1.35.0 覆盖添加 / 移除 / 清空 / 移动 / 排序）。
         /// 与「找出重复项」同一做法：运行时插在「从列表移除」后面，不改 Designer 生成的代码。
         /// </summary>
         private void ConfigurePlaylistUndoMenu()
@@ -1570,7 +1693,7 @@ namespace 播放器
             {
                 Name = "cmsUndo",
                 ShortcutKeyDisplayString = "Ctrl+Z",
-                ToolTipText = "把最近一次移除或清空的条目放回原位置（最多 8 步，不恢复播放）"
+                ToolTipText = "撤销最近一次添加 / 移除 / 清空 / 移动 / 排序（最多 8 步，不恢复播放）"
             };
 
             _cmsUndo.Click += (s, e) => UndoLastPlaylistEdit();
@@ -1579,7 +1702,7 @@ namespace 播放器
             {
                 Name = "cmsRedo",
                 ShortcutKeyDisplayString = "Ctrl+Y",
-                ToolTipText = "重做刚刚撤销的移除或清空（不恢复播放）"
+                ToolTipText = "重做刚刚撤销的编辑（不恢复播放）"
             };
 
             _cmsRedo.Click += (s, e) => RedoPlaylistEdit();

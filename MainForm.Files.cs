@@ -223,6 +223,7 @@ namespace 播放器
             SetCurrentPlaylist(_playlists.CurrentName, _playlists.CurrentName.Length > 0);
             UpdateWindowTitle();
             UpdateTransportState();
+            ResetPlaylistHistory();
 
             SetStatus($"已用这个 m3u 替换当前列表：{files.Count} 项（{path}）");
             return true;

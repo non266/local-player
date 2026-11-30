@@ -23,6 +23,7 @@ namespace 播放器.Ui
                          + "拖动选中的一行或几行可以调整歌单顺序；多选时按一个块移动，块内相对顺序不变。"
                          + "顺序记在同一个文件夹的「" + PlaylistLibrary.OrderFileName
                          + "」里，删掉它就回到按名字排。"
+                         + "删掉的歌单会进「歌单回收站」，关掉程序之后也还能恢复（同名不覆盖）。"
                          + "外面的 m3u / m3u8 也可以直接拖进来收进歌单库。";
             _list.View = View.Details;
             _list.FullRowSelect = true;

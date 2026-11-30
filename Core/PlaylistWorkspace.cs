@@ -115,6 +115,22 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 撤销 / 重做排序时只恢复“排序依据”本身，<b>不重排列表</b>（1.35.0）。
+        /// <para>
+        /// 列表内容已经由历史状态恢复成当时那份；这里再排一次会把恢复出来的顺序又打乱。
+        /// 设置也一起写回，下次启动才和界面上看到的一致。
+        /// </para>
+        /// </summary>
+        public void RestoreSortState(PlaylistSortField field, bool descending)
+        {
+            SortField = field;
+            SortDescending = descending;
+
+            _settings.SortField = field;
+            _settings.SortDescending = descending;
+        }
+
+        /// <summary>
         /// 把"排序依据"退回原始顺序，<b>但不重排列表</b>。
         /// <para>用在"列表顺序已经被别的东西定好了"的场合：手工拖动换位之后、载入歌单之后。
         /// 必须同时改字段、设置与菜单三处——只改字段的话下次启动还会按旧字段重新排序。</para>

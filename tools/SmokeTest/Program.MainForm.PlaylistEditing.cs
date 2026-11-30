@@ -1,8 +1,8 @@
-// 播放列表整批移动与撤销（1.32.0）：上移 / 下移 / 拖动按块走，Ctrl+Z 放回最近一次移除。
+// 播放列表整批移动与撤销（1.32.0）：上移 / 下移 / 拖动按块走，Ctrl+Z / Ctrl+Y 放回编辑。
 //
 // 1.31.0 把 MultiSelect 打开了，但上移 / 下移 / 拖动仍只认一项；批量删除也没有撤销。
 // 这一组钉住"块语义"（相对顺序不变、当前项按引用重算）与"撤销 / 重做"：
-// 1.34.0 起是双栈最多 8 步，别的内容一变就两栈一起作废。
+// 1.34.0 起是双栈最多 8 步；1.35.0 起添加 / 移除 / 清空 / 移动 / 排序都各算一步。
 
 namespace SmokeTest
 {
@@ -33,7 +33,7 @@ namespace SmokeTest
                 if (!CheckPlaylistModel()) return false;
 
                 Log(40, "播放列表整批移动与撤销正常：块移动 / 菜单数量 / 拖动 / 边界 / 多级撤销 / "
-                        + "重做 / 清空撤销 / 上限 8 步 / 内容变化失效");
+                        + "重做 / 清空撤销 / 添加与排序 / 上限 8 步 / 同条数内部变化清栈");
                 return true;
             }
             catch (Exception ex)
@@ -217,7 +217,7 @@ namespace SmokeTest
             return true;
         }
 
-        /// <summary>撤销：一级、原位置、选中恢复、内容一变就作废。</summary>
+        /// <summary>撤销：移除 / 排序 / 添加三类各走一遍，选中与排序菜单都要回来。</summary>
         private static bool CheckUndoRemoval(string[] paths, string extra)
         {
             using var form = new 播放器.MainForm(paths);
@@ -235,18 +235,19 @@ namespace SmokeTest
             var menu = list.ContextMenuStrip;
             var remove = MenuItem(menu, "cmsRemove");
             var undo = MenuItem(menu, "cmsUndo");
+            var redo = MenuItem(menu, "cmsRedo");
 
-            if (remove == null || undo == null)
+            if (remove == null || undo == null || redo == null)
             {
-                Log(40, "播放列表撤销移除：右键菜单里缺 cmsRemove / cmsUndo");
+                Log(40, "播放列表撤销移除：右键菜单里缺 cmsRemove / cmsUndo / cmsRedo");
                 return false;
             }
 
             form.UpdatePlaylistSelectionMenuForTest();
 
-            if (undo.Enabled)
+            if (undo.Enabled || redo.Enabled)
             {
-                Log(40, "播放列表撤销移除：还没删东西时「撤销移除」不该可点");
+                Log(40, "播放列表撤销移除：还没编辑时「撤销 / 重做」不该可点");
                 return false;
             }
 
@@ -287,69 +288,170 @@ namespace SmokeTest
                 return false;
             }
 
-            if (form.CanUndoPlaylistEditForTest)
-            {
-                Log(40, "播放列表撤销移除：撤销完之后快照还在（会让人以为还能再撤一次）");
-                return false;
-            }
-
             if (!form.StatusText.Contains("已撤销移除", StringComparison.Ordinal))
             {
                 Log(40, "播放列表撤销移除：状态栏没有说清撤销结果（现在「" + form.StatusText + "」）");
                 return false;
             }
 
-            // 排序只发 ContentChanged、条数不变：旧快照同样必须作废。
-            SelectRows(list, 1, 3);
-            PumpMessages(120);
-            remove.PerformClick();
+            // 重做移除 → 再撤销回来，后面的排序测试从 6 项开始。
+            form.HandlePlaylistKeyForTest(Keys.Y, control: true);
             PumpMessages(300);
 
-            if (!form.CanUndoPlaylistEditForTest)
+            if (PlaylistOf(form).Count != 4 || !form.StatusText.Contains("已重做移除", StringComparison.Ordinal))
             {
-                Log(40, "播放列表撤销移除：第二次移除之后反而没有快照了");
+                Log(40, "播放列表撤销移除：重做移除之后不是 4 项或状态不对（现在 "
+                        + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
                 return false;
             }
 
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(300);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)) return false;
+
+            // 整批移动：撤销 / 重做都要回到正确的块位置。
+            SelectRows(list, 1, 3);
+            PumpMessages(100);
+            form.MovePlaylistSelectionForTest(-1);
+            PumpMessages(250);
+
+            var moved = new[] { paths[1], paths[3], paths[0], paths[2], paths[4], paths[5] };
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(moved))
+            {
+                Log(40, "播放列表撤销移动：上移之后顺序不对");
+                return false;
+            }
+
+            form.UpdatePlaylistSelectionMenuForTest();
+
+            if (!undo.Text.Contains("撤销移动", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销移动：菜单没有写「撤销移动」（现在「" + undo.Text + "」）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(250);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)
+                || !form.SelectedPlaylistIndicesForTest.SequenceEqual(new[] { 1, 3 }))
+            {
+                Log(40, "播放列表撤销移动：撤销之后顺序或选中不对");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Y, control: true);
+            PumpMessages(250);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(moved))
+            {
+                Log(40, "播放列表撤销移动：重做之后没有回到移动后的顺序");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(250);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)) return false;
+
+            // 排序：第一次升序（本来就是升序，不产生一步），第二次降序（产生一步）。
+            form.ClickPlaylistColumn(1);
+            PumpMessages(200);
             form.ClickPlaylistColumn(1);
             PumpMessages(300);
 
-            if (form.CanUndoPlaylistEditForTest)
+            var descending = paths.Reverse().ToArray();
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(descending))
             {
-                Log(40, "播放列表撤销移除：排序之后旧的撤销快照还在（内容顺序已经变了）");
+                Log(40, "播放列表撤销排序：降序之后顺序不对（现在 ["
+                        + string.Join(",", PlaylistOf(form).GetPaths().Select(Path.GetFileName)) + "]）");
                 return false;
             }
 
-            // 再删一次，然后加一个新文件：条数变了，旧快照也必须作废。
-            SelectRows(list, 0, 1);
-            PumpMessages(120);
-            remove.PerformClick();
+            form.UpdatePlaylistSelectionMenuForTest();
+
+            if (!undo.Text.Contains("撤销排序", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销排序：菜单没有写「撤销排序」（现在「" + undo.Text + "」）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
             PumpMessages(300);
 
-            if (!form.CanUndoPlaylistEditForTest)
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)
+                || form.PlaylistSortFieldForTest != PlaylistSortField.Name
+                || form.PlaylistSortDescendingForTest)
             {
-                Log(40, "播放列表撤销移除：第三次移除之后反而没有快照了");
+                Log(40, "播放列表撤销排序：撤销之后顺序 / 排序菜单没有回来（现在 ["
+                        + string.Join(",", PlaylistOf(form).GetPaths().Select(Path.GetFileName))
+                        + "]，排序 " + form.PlaylistSortFieldForTest
+                        + "，降序=" + form.PlaylistSortDescendingForTest + "）");
                 return false;
             }
 
+            if (!form.StatusText.Contains("已撤销排序", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销排序：状态栏没有说清撤销结果（现在「" + form.StatusText + "」）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Y, control: true);
+            PumpMessages(300);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(descending)
+                || form.PlaylistSortFieldForTest != PlaylistSortField.Name)
+            {
+                Log(40, "播放列表撤销排序：重做之后没有回到降序 / 按名称（现在 "
+                        + form.PlaylistSortFieldForTest + "）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(300);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)) return false;
+
+            // 添加：自动记一步，撤销去掉新增项，重做再加回来。
             form.AddPathsForTest(new[] { extra });
             PumpMessages(400);
 
-            if (form.CanUndoPlaylistEditForTest)
+            if (PlaylistOf(form).Count != 7 || !PlaylistOf(form).GetPaths().Contains(extra))
             {
-                Log(40, "播放列表撤销移除：添加新文件之后旧的撤销快照还在（内容已经变了）");
+                Log(40, "播放列表撤销添加：添加之后不是 7 项或没有新增文件");
                 return false;
             }
 
-            var countBefore = list.Items.Count;
-            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
-            PumpMessages(200);
+            form.UpdatePlaylistSelectionMenuForTest();
 
-            if (list.Items.Count != countBefore
-                || !form.StatusText.Contains("没有可撤销的移除", StringComparison.Ordinal))
+            if (!undo.Text.Contains("撤销添加", StringComparison.Ordinal))
             {
-                Log(40, "播放列表撤销移除：没有快照时 Ctrl+Z 改了列表或没说明（现在 "
-                        + list.Items.Count + " 项，状态「" + form.StatusText + "」）");
+                Log(40, "播放列表撤销添加：菜单没有写「撤销添加」（现在「" + undo.Text + "」）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(300);
+
+            if (PlaylistOf(form).Count != 6 || PlaylistOf(form).GetPaths().Contains(extra)
+                || !form.StatusText.Contains("已撤销添加", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销添加：撤销之后新增项还在或状态不对（现在 "
+                        + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Y, control: true);
+            PumpMessages(300);
+
+            if (PlaylistOf(form).Count != 7 || !PlaylistOf(form).GetPaths().Contains(extra)
+                || !form.StatusText.Contains("已重做添加", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销添加：重做之后没有加回新增项或状态不对（现在 "
+                        + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
                 return false;
             }
 
@@ -358,7 +460,7 @@ namespace SmokeTest
             return true;
         }
 
-        /// <summary>清空撤销：原顺序、不选中、当前项 -1、一级；清空后加文件让快照失效。</summary>
+        /// <summary>清空撤销：原顺序、不选中、当前项 -1；清空后添加是新的一步，不清掉清空历史。</summary>
         private static bool CheckUndoClear(string[] paths, string extra)
         {
             using var form = new 播放器.MainForm(paths);
@@ -381,6 +483,9 @@ namespace SmokeTest
                 Log(40, "播放列表撤销清空：右键菜单里缺 cmsUndo");
                 return false;
             }
+
+            SelectRows(list, 1, 3);
+            PumpMessages(100);
 
             form.ClearPlaylistForTest();
             PumpMessages(300);
@@ -428,7 +533,7 @@ namespace SmokeTest
 
             if (form.CanUndoPlaylistEditForTest)
             {
-                Log(40, "播放列表撤销清空：撤销完之后快照还在（会让人以为还能再撤一次）");
+                Log(40, "播放列表撤销清空：撤销完之后历史还在（会让人以为还能再撤一次）");
                 return false;
             }
 
@@ -439,29 +544,55 @@ namespace SmokeTest
                 return false;
             }
 
-            // 清空后加文件：快照必须失效（AddRange 现在也发 ContentChanged）。
-            form.ClearPlaylistForTest();
+            // 重做清空，再撤销回来，验证清空也能来回。
+            form.HandlePlaylistKeyForTest(Keys.Y, control: true);
             PumpMessages(300);
 
-            form.AddPathsForTest(new[] { extra });
-            PumpMessages(400);
-            form.UpdatePlaylistSelectionMenuForTest();
-
-            if (undo.Enabled)
+            if (PlaylistOf(form).Count != 0
+                || !form.StatusText.Contains("已重做清空", StringComparison.Ordinal))
             {
-                Log(40, "播放列表撤销清空：清空后加文件，旧的撤销快照还在");
+                Log(40, "播放列表撤销清空：重做清空没有清掉列表或状态不对（现在 "
+                        + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
                 return false;
             }
 
-            var countBefore = list.Items.Count;
             form.HandlePlaylistKeyForTest(Keys.Z, control: true);
-            PumpMessages(200);
+            PumpMessages(300);
 
-            if (list.Items.Count != countBefore
-                || !form.StatusText.Contains("没有可撤销的移除", StringComparison.Ordinal))
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)) return false;
+
+            // 清空后加文件：添加是**新的一步**，不会把清空历史清掉。
+            form.ClearPlaylistForTest();
+            PumpMessages(250);
+
+            form.AddPathsForTest(new[] { extra });
+            PumpMessages(350);
+
+            if (PlaylistOf(form).Count != 1 || PlaylistOf(form).GetPaths()[0] != extra)
             {
-                Log(40, "播放列表撤销清空：没有快照时 Ctrl+Z 改了列表或没说明（现在 "
-                        + list.Items.Count + " 项，状态「" + form.StatusText + "」）");
+                Log(40, "播放列表撤销清空：清空后添加没有变成 1 项");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(300);
+
+            if (PlaylistOf(form).Count != 0
+                || !form.StatusText.Contains("已撤销添加", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销清空：清空后添加再撤销没有回到空列表（现在 "
+                        + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
+                return false;
+            }
+
+            form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+            PumpMessages(300);
+
+            if (!PlaylistOf(form).GetPaths().SequenceEqual(paths)
+                || !form.StatusText.Contains("已撤销清空", StringComparison.Ordinal))
+            {
+                Log(40, "播放列表撤销清空：再撤销一次没有恢复清空前的 6 项（现在 "
+                        + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
                 return false;
             }
 
@@ -471,8 +602,8 @@ namespace SmokeTest
         }
 
         /// <summary>
-        /// 1.34.0：多级撤销 / 重做。两次移除 → 撤销两次 → 重做两次；
-        /// 新内容清空重做与撤销；9 次移除只保留 8 步；清空也能重做。
+        /// 1.34.0 / 1.35.0：多级撤销 / 重做。两次移除 → 撤销两次 → 重做两次；
+        /// 添加记成单独一步并清掉重做；9 次移除只保留 8 步；清空也能重做。
         /// </summary>
         private static bool CheckUndoMultiLevel(string root, string[] paths, string extra)
         {
@@ -566,16 +697,36 @@ namespace SmokeTest
                     return false;
                 }
 
-                // 撤销一次之后加文件：两个栈都作废
+                // 撤销一次之后加文件：添加是**新的一步**，清掉重做栈但保留更早的撤销。
                 form.HandlePlaylistKeyForTest(Keys.Z, control: true);
                 PumpMessages(180);
 
                 form.AddPathsForTest(new[] { extra4 });
                 PumpMessages(220);
 
-                if (form.CanUndoPlaylistEditForTest || form.CanRedoPlaylistEditForTest)
+                if (!form.CanUndoPlaylistEditForTest || form.CanRedoPlaylistEditForTest)
                 {
-                    Log(40, "多级撤销：添加新文件之后撤销 / 重做栈没有清空");
+                    Log(40, "多级撤销：添加新文件之后没有记成一步，或重做栈没有清空");
+                    return false;
+                }
+
+                var countAfterAdd = PlaylistOf(form).Count;
+
+                form.HandlePlaylistKeyForTest(Keys.Z, control: true);
+                PumpMessages(220);
+
+                if (PlaylistOf(form).Count != countAfterAdd - 1
+                    || PlaylistOf(form).GetPaths().Contains(extra4)
+                    || !form.StatusText.Contains("已撤销添加", StringComparison.Ordinal))
+                {
+                    Log(40, "多级撤销：添加之后撤销没有去掉新增项（现在 "
+                            + PlaylistOf(form).Count + " 项，状态「" + form.StatusText + "」）");
+                    return false;
+                }
+
+                if (!form.CanRedoPlaylistEditForTest)
+                {
+                    Log(40, "多级撤销：撤销添加之后不能重做");
                     return false;
                 }
 
@@ -659,7 +810,7 @@ namespace SmokeTest
                 PumpMessages(150);
             }
 
-            Log(40, "多级撤销正常：最多 8 步、Ctrl+Z / Ctrl+Y、菜单写明步数、添加新内容清空两栈、清空可重做");
+            Log(40, "多级撤销正常：最多 8 步、Ctrl+Z / Ctrl+Y、菜单写明步数、添加记成一步并清重做、清空可重做");
             return true;
         }
 

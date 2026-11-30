@@ -40,6 +40,9 @@ namespace SmokeTest
                 // 1.34.0：歌单库删除撤销（Core / 窗口 / 主窗体）
                 if (!CheckPlaylistDeleteUndo(media)) return false;
 
+                // 1.35.0：删除落盘到回收站、重启后还能恢复、30 天 / 100 条、同名冲突
+                if (!CheckPlaylistRecycleBin(media)) return false;
+
                 // 1.3.0 B-1：拖拽换位（顺序落盘）+ 批量重命名
                 if (!CheckPlaylistOrderAndBatchRename(media)) return false;
 
@@ -59,7 +62,8 @@ namespace SmokeTest
                     + "点菜单项会替换列表、新建空歌单会清空并切过去，"
                     + "歌单窗口一次列出全部歌单、标出当前那份、还能就地新建，"
                     + "多选整批拖动按块落盘（块内顺序不变、块内落点不动、名字失效时整批失败）、"
-                    + "删除可撤销（按原字节恢复、同名不覆盖、当前关联接回）");
+                    + "删除可撤销（按原字节恢复、同名不覆盖、当前关联接回）、"
+                    + "回收站落盘（30 天 / 100 条、重启后仍能恢复、写不进回收站就拒绝删除）");
             return true;
         }
 

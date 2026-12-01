@@ -6,7 +6,7 @@
 
 ## [1.36.0] - 2026-12-01
 
-> 2026-12-01 已打包；发行记录见本节末尾。
+> 2026-12-01 已发布；发行记录见本节末尾。
 
 ### 新增：在线歌词 / 封面候选手选
 
@@ -71,7 +71,13 @@
 - 载荷与安装目录两条全量冒烟结束时 stderr 各有 4 行 `No such file or directory`
   （PowerShell 记成 `NativeCommandError`），**退出码 0 且 `SMOKE TEST PASSED`**；
   与 1.33 / 1.34 / 1.35 的同类现象一致。
-- 标签、GitHub Release 与服务端资产核对见发行记录（本节末尾更新）。
+- 标签 `v1.36.0`（tag 对象 `442fed99016e4d5b21075688b27c1094fd2c331e`）→ 提交
+  `98f51c0b8e10860aa4d42e53fec429144c0009dd`（实现提交 `4c92354`）。
+- Release <https://github.com/non266/local-player/releases/tag/v1.36.0> id `464861429`，
+  **Latest**、非 draft / 非 prerelease，2 个资产；`published_at` `2026-12-01T14:01:40Z`；
+  标题「1.36.0：在线歌词 / 封面候选手选」。
+- 服务端 `digest` 与本地一致；匿名 `Range` 两个都 **206**（2048 B），
+  `Content-Range` 总大小 62,252,424 / 100,174,887；首 2048 字节与本地一致。
 
 ## [1.35.0] - 2026-11-30
 

@@ -399,6 +399,44 @@ namespace 播放器.Core
         }
 
         // =====================================================================
+        // 手选候选
+        // =====================================================================
+
+        /// <summary>
+        /// 搜一批候选给用户手选：取消上一轮在线查找、开自己的 CTS，然后把
+        /// <see cref="LrcApi.SearchCandidatesAsync"/> 的结果原样交回去。
+        /// <para>
+        /// 这里<b>不挑、不写缓存、不碰界面</b>：自动路径的 <see cref="LookupAsync"/> 一行不改；
+        /// 用户选完由窗体调用 <see cref="StoreLyrics"/> / <see cref="StoreCover"/> 落盘。
+        /// </para>
+        /// </summary>
+        public async Task<LrcApi.Result<IReadOnlyList<LrcApi.LyricHit>>> SearchCandidatesAsync(
+            OnlineLookupRequest request,
+            LrcApi.Endpoint endpoint)
+        {
+            Cancel();
+
+            var cts = new CancellationTokenSource();
+            _cancellation = cts;
+
+            try
+            {
+                return await LrcApi.SearchCandidatesAsync(
+                    endpoint,
+                    request.Title,
+                    request.Album,
+                    request.Artist,
+                    cts.Token).ConfigureAwait(true);
+            }
+            finally
+            {
+                if (ReferenceEquals(_cancellation, cts)) _cancellation = null;
+
+                cts.Dispose();
+            }
+        }
+
+        // =====================================================================
         // 编排
         // =====================================================================
 

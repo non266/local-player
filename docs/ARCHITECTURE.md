@@ -11,21 +11,21 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 57,556 行 / **221 个文件** |
-| `Core/` | 20,110 行 / 99 个文件 |
-| `Ui/` | 20,937 行 / 77 个文件 |
-| `MainForm*` 这一族 partial | 16,432 行 / **44 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 36,574 行 / 103 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 58,558 行 / **222 个文件** |
+| `Core/` | 20,314 行 / 99 个文件 |
+| `Ui/` | 21,434 行 / 78 个文件 |
+| `MainForm*` 这一族 partial | 16,733 行 / **44 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 37,151 行 / 105 个文件 |
 
-> 数字最后一次量是在 **2026-11-30（1.35.0：歌单回收站 + 播放列表完整编辑历史）**。
-> 1.35.0 新增 `Core/PlaylistRecycleBin` / `Core/PlaylistEditHistory` / `Ui/PlaylistRecycleDialog`
-> 三个产品文件（218 → 221），冒烟新增 `Program.PlaylistRecycle`（102 → 103）；
-> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 17 / 40 项里），详情见 §53~§54。
+> 数字最后一次量是在 **2026-12-01（1.36.0：在线歌词 / 封面候选手选）**。
+> 1.36.0 新增 `Ui/OnlineCandidateDialog` 一个产品文件（221 → 222），
+> 冒烟新增 `Program.OnlineLyrics.Candidates` / `.EndToEnd` 两个文件（103 → 105）；
+> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 16 项里），详情见 §55。
 >
-> 1.34.0 那一版的记录（2026-11-29：删除撤销 + 多级撤销 / 重做 + 检查更新 + 全屏控件）：
-> 新增 `Core/PlaylistLibrary.Undo` / `Core/UpdateChecker` / `MainForm.Update` 三个产品文件
-> （215 → 218），冒烟新增 `Program.PlaylistLibrary.Undo` / `Program.Update`（100 → 102）；
-> 仍是 35 / 40，详情见 §49~§52。
+> 1.35.0 那一版的记录（2026-11-30：歌单回收站 + 播放列表完整编辑历史）：
+> 新增 `Core/PlaylistRecycleBin` / `Core/PlaylistEditHistory` / `Ui/PlaylistRecycleDialog`
+> 三个产品文件（218 → 221），冒烟新增 `Program.PlaylistRecycle`（102 → 103）；
+> 仍是 35 / 40，详情见 §53~§54。
 >
 > 1.33.0 那一版的记录（2026-11-28：批量添加真值 + 清空撤销 + 歌单库整批拖动）：
 > 没有新增产品文件（当时 215），只改 `Core/Playlist` / `Core/PlaylistLibrary.Order` /
@@ -2255,3 +2255,21 @@ ThumbnailQueue（专用线程）
   `Ctrl+Z` / `Ctrl+Y` 只在列表焦点上；`Ctrl+Y` 仍在保留键表。
 - **测试**：第 40 项移除 / 清空回归，添加 / 移动 / 排序撤销 / 重做，排序菜单与方向恢复，
   9 次操作只留 8 步，添加是单独一步而不是清空历史；不新增运行步骤（仍 35 / 40）。
+
+## 55. 在线歌词 / 封面候选手选（1.36.0）
+
+- **缺口**：自动获取只挑“最像的一条”；同名翻唱、Live、不同版本一起返回时经常挑错，
+  用户只能「重新获取」，但重新获取还是同一套打分。
+- **API**：`LrcApi.SearchCandidatesAsync` 返回 `/api/v1/lyrics/advance` 的候选列表；
+  `LrcApi.ScoreHit` 公开现有打分；`LrcApi.ParseHitLyrics` 把选中候选变成 `LyricsDocument`
+  （来源写“手动选择”）；`LrcApi.DownloadCoverAsync` 只下载指定 `cover` 地址，仍只把
+  鉴权头发给用户配置的服务。
+- **服务**：`OnlineLyricsService.SearchCandidatesAsync` 只负责取消上一轮、开 CTS、调用
+  `LrcApi`；不挑、不写缓存、不碰界面。
+- **界面**：`Ui/OnlineCandidateDialog` 列出标题 / 歌手 / 时间轴 / 封面 / 推荐，预览前 40 行；
+  两个复选框（歌词、封面）按“有没有”和“当前有没有封面”决定默认值；最多列 100 条。
+  `MainForm.OnlineLyrics` 排序、开窗口、应用选中项；封面下载失败不回滚歌词。
+- **缓存**：沿用 `OnlineCache` 的现有 JSON 格式与 128 MB 上限，不升版本、不迁移；
+  手选结果写入后，同一首再次打开直接从缓存取。本地 `.lrc` / 内嵌歌词的优先级不变。
+- **测试**：并入第 16 项（仍 35 / 40）：候选搜索 / 排序、选中哪条应用哪条、预览与默认勾选、
+  缓存写入与再次取回、封面失败保留歌词、取消与空候选。新增 2 个冒烟分部文件。

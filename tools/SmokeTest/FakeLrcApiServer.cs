@@ -66,6 +66,9 @@ namespace SmokeTest
             /// <summary>歌词接口一律 500（用来验"服务端报错要说出来"）。</summary>
             public volatile bool AlwaysFailLyrics;
 
+            /// <summary>搜索结果里的封面地址能否真的下载到图（默认能；用来验"封面失败但歌词保留"）。</summary>
+            public volatile bool ServeCoverImage = true;
+
             private void Serve()
             {
                 while (_running)
@@ -189,7 +192,16 @@ namespace SmokeTest
                 }
 
                 if (path.StartsWith("/cover.png", StringComparison.Ordinal))
+                {
+                    if (!ServeCoverImage)
+                        return ("404 Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
+
                     return ("200 OK", "image/png", BuildPng());
+                }
+
+                if (path.StartsWith("/cover.html", StringComparison.Ordinal))
+                    return ("200 OK", "text/html; charset=utf-8",
+                        Encoding.UTF8.GetBytes("<html><title>not an image</title></html>"));
 
                 if (path.StartsWith("/cover", StringComparison.Ordinal))
                 {

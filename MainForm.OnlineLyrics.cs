@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -6,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using 播放器.Core;
 using 播放器.Ui;
+using LyricHit = 播放器.Core.LrcApi.LyricHit;
 
 namespace 播放器
 {
@@ -36,6 +38,8 @@ namespace 播放器
         private const string OnlineLookupTokenTag = "online-lookup-token";
 
         private const string OnlineLookupRelookupTag = "online-lookup-relookup";
+
+        private const string OnlineLookupChooseTag = "online-lookup-choose";
 
         private const string OnlineLookupClearCacheTag = "online-lookup-clear-cache";
 
@@ -69,11 +73,15 @@ namespace 播放器
         private ToolStripMenuItem? _menuOnlineLookupEnabled;
         private ToolStripMenuItem? _menuOnlineLookupLyrics;
         private ToolStripMenuItem? _menuOnlineLookupCover;
+        private ToolStripMenuItem? _menuOnlineLookupChoose;
         private ToolStripMenuItem? _menuOnlineLookupRelookup;
         private ToolStripMenuItem? _menuOnlineLookupClearCache;
 
         /// <summary>只读入口：视图菜单里的「在线歌词与封面」（给冒烟测试用）。</summary>
         internal ToolStripMenuItem? MenuOnlineLookup => _menuOnlineLookup;
+
+        /// <summary>只读入口：候选手选项（给冒烟测试用）。</summary>
+        internal ToolStripMenuItem? MenuOnlineLookupChoose => _menuOnlineLookupChoose;
 
         // =====================================================================
         // 菜单
@@ -97,6 +105,15 @@ namespace 播放器
 
             _menuOnlineLookupCover = new ToolStripMenuItem("获取当前曲目的封面");
             _menuOnlineLookupCover.Click += (s, e) => LookupCurrentTrackOnline(lyrics: false, cover: true);
+
+            // 1.36.0：自动挑的那条不对时，从服务端返回的候选里自己选。
+            _menuOnlineLookupChoose = new ToolStripMenuItem("从候选里手选…")
+            {
+                Name = "menuOnlineLookupChoose",
+                Tag = OnlineLookupChooseTag,
+                ToolTipText = "自动挑的那条不对时，从服务端返回的候选里自己选；可只换歌词或只换封面"
+            };
+            _menuOnlineLookupChoose.Click += (s, e) => _ = ChooseOnlineCandidateAsync();
 
             // 1.20.0：磁盘缓存有了"旧"的可能（挑错了版本、服务端换了内容），得给一条重来的路
             _menuOnlineLookupRelookup = new ToolStripMenuItem("重新获取当前曲目（忽略缓存）")
@@ -124,6 +141,7 @@ namespace 播放器
             _menuOnlineLookup.DropDownItems.Add(new ToolStripSeparator());
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupLyrics);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupCover);
+            _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupChoose);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupRelookup);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupClearCache);
             _menuOnlineLookup.DropDownItems.Add(new ToolStripSeparator());
@@ -168,6 +186,7 @@ namespace 播放器
 
             if (_menuOnlineLookupLyrics != null) _menuOnlineLookupLyrics.Enabled = canLookup;
             if (_menuOnlineLookupCover != null) _menuOnlineLookupCover.Enabled = canLookup;
+            if (_menuOnlineLookupChoose != null) _menuOnlineLookupChoose.Enabled = canLookup;
             if (_menuOnlineLookupRelookup != null) _menuOnlineLookupRelookup.Enabled = canLookup;
 
             if (_menuOnlineLookupClearCache != null)
@@ -307,6 +326,288 @@ namespace 播放器
 
             if (_settings.OnlineLookup) LookupCurrentTrackOnline(lyrics: false, cover: true, silent: true);
         }
+
+        // =====================================================================
+        // 手选候选（1.36.0）
+        // =====================================================================
+
+        /// <summary>
+        /// 「从候选里手选…」：搜索、让用户选、应用选中的歌词 / 封面。
+        /// <para>
+        /// 自动路径的 <see cref="LookupCurrentTrackOnline"/> 一行不改；这里只在用户明确
+        /// 要求时走批量搜索，并把服务端返回的候选原样交给窗口。
+        /// </para>
+        /// </summary>
+        private async Task ChooseOnlineCandidateAsync()
+        {
+            try
+            {
+                await ChooseOnlineCandidateCoreAsync();
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) SetStatus("在线候选失败：" + ex.Message);
+            }
+        }
+
+        private async Task ChooseOnlineCandidateCoreAsync()
+        {
+            if (!TryGetOnlineCandidatePath(out var path)) return;
+
+            var endpoint = CurrentOnlineEndpoint();
+
+            if (!endpoint.IsConfigured)
+            {
+                SetStatus("先填一个 LrcApi 服务地址，才能搜索候选（视图 → 在线歌词与封面 → 服务地址…）");
+                return;
+            }
+
+            var request = BuildOnlineLookupRequest(path, _track.Tags);
+
+            SetStatus("正在从 LrcApi 搜索候选…");
+
+            LrcApi.Result<IReadOnlyList<LyricHit>> result;
+
+            try
+            {
+                result = await _online.SearchCandidatesAsync(request, endpoint);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("在线候选搜索失败：" + ex.Message);
+                return;
+            }
+
+            if (IsDisposed || !IsHandleCreated) return;
+
+            if (!string.Equals(path, _track.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                SetStatus("已经切到别的曲目，这次候选搜索作废");
+                return;
+            }
+
+            if (!result.Ok || result.Value is null)
+            {
+                SetStatus("在线候选：" + result.Message);
+                return;
+            }
+
+            var ranked = result.Value
+                .Where(hit => LrcApi.LooksLikeLyrics(hit.Lyrics) ||
+                              !string.IsNullOrWhiteSpace(hit.CoverUrl))
+                .Select((hit, index) => (Hit: hit, Index: index,
+                    Score: LrcApi.ScoreHit(hit, request.Title, request.Artist)))
+                .OrderByDescending(item => item.Score)
+                .ThenBy(item => item.Index)
+                .Select(item => item.Hit)
+                .ToList();
+
+            if (ranked.Count == 0)
+            {
+                SetStatus("LrcApi 没有返回可用的歌词 / 封面候选");
+                return;
+            }
+
+            var total = ranked.Count;
+            var displayed = ranked.Take(100).ToList();
+
+            var choice = OnlineCandidateDialog.Show(
+                this,
+                _palette,
+                request.Title,
+                request.Artist,
+                displayed,
+                HasCurrentCover(path),
+                endpoint.BaseUrl,
+                total);
+
+            if (choice == null)
+            {
+                SetStatus("已取消选择，在线歌词与封面没有变");
+                return;
+            }
+
+            await ApplyOnlineCandidateAsync(
+                path, choice.Hit, choice.UseLyrics, choice.UseCover, endpoint);
+        }
+
+        /// <summary>
+        /// 应用一条手选候选。歌词先落、封面后下载；封面失败不回滚歌词。
+        /// 返回是否至少应用了歌词或封面中的一样。
+        /// </summary>
+        internal async Task<bool> ApplyOnlineCandidateAsync(
+            string path,
+            LyricHit hit,
+            bool useLyrics,
+            bool useCover,
+            LrcApi.Endpoint endpoint)
+        {
+            if (IsDisposed || !IsHandleCreated) return false;
+
+            if (!string.Equals(path, _track.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                SetStatus("已经切到别的曲目，这次选择没有应用");
+                return false;
+            }
+
+            var appliedLyrics = false;
+            var appliedCover = false;
+            var lyricsCount = 0;
+            var coverBytes = 0;
+            var coverTooLarge = false;
+            var coverDownloadFailed = false;
+            string? coverError = null;
+            string? lyricsError = null;
+
+            if (useLyrics)
+            {
+                var document = LrcApi.ParseHitLyrics(hit);
+
+                if (document == null)
+                {
+                    lyricsError = "这条候选没有可用的歌词";
+                    SetStatus(lyricsError);
+                }
+                else
+                {
+                    _online.StoreLyrics(path, document);
+                    ApplyOnlineLyrics(path, document, "在线歌词（手动选择）");
+
+                    lyricsCount = CountLyricsLines(document);
+                    appliedLyrics = true;
+                }
+            }
+
+            if (useCover)
+            {
+                if (string.IsNullOrWhiteSpace(hit.CoverUrl))
+                {
+                    coverError = "这条候选没有封面地址";
+                }
+                else
+                {
+                    SetStatus("正在下载候选封面…");
+
+                    var image = await LrcApi.DownloadCoverAsync(hit.CoverUrl, endpoint);
+
+                    if (IsDisposed || !IsHandleCreated) return appliedLyrics;
+
+                    if (!string.Equals(path, _track.Path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SetStatus("已经切到别的曲目，封面没有应用");
+                        return appliedLyrics;
+                    }
+
+                    if (image.Ok && image.Value != null && LrcApi.LooksLikeImage(image.Value))
+                    {
+                        coverBytes = image.Value.Length;
+                        coverTooLarge = coverBytes > OnlineCache.MaximumCoverBytes;
+
+                        _online.StoreCover(path, image.Value, LrcApi.ImageMimeType(image.Value));
+                        ApplyOnlineCover(path, image.Value, LrcApi.ImageMimeType(image.Value),
+                            "在线封面（手动选择）");
+                        appliedCover = true;
+                    }
+                    else
+                    {
+                        coverDownloadFailed = true;
+                        coverError = image.Message;
+                    }
+                }
+            }
+
+            RefreshOnlineLookupMenu();
+
+            if (appliedLyrics && appliedCover)
+            {
+                SetStatus($"已使用手选歌词（{lyricsCount} 行）和封面（{FormatSize(coverBytes)}）"
+                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty));
+            }
+            else if (appliedLyrics)
+            {
+                SetStatus($"已使用手选歌词（{lyricsCount} 行）"
+                          + (coverError == null
+                              ? string.Empty
+                              : (coverDownloadFailed ? "；封面下载失败：" : "；封面没有换：") + coverError)
+                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty));
+            }
+            else if (appliedCover)
+            {
+                SetStatus($"已使用手选封面（{FormatSize(coverBytes)}）"
+                          + (lyricsError == null ? string.Empty : "；歌词没有换：" + lyricsError)
+                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty));
+            }
+            else
+            {
+                SetStatus("手选没有可应用的内容："
+                          + (lyricsError ?? coverError ?? "没有勾选歌词或封面"));
+            }
+
+            return appliedLyrics || appliedCover;
+        }
+
+        /// <summary>当前是否已经有封面（内嵌或同目录外挂）：手选窗口据此决定封面默认勾不勾。</summary>
+        private bool HasCurrentCover(string path) =>
+            _track.Tags.HasCoverArt || HasSidecarCover(path);
+
+        private LrcApi.Endpoint CurrentOnlineEndpoint() =>
+            new LrcApi.Endpoint(_settings.LrcApiBaseUrl, _settings.LrcApiToken);
+
+        private OnlineLookupRequest BuildOnlineLookupRequest(string path, MediaTags tags) =>
+            new OnlineLookupRequest(
+                path,
+                FirstNonEmpty(tags.Title, Path.GetFileNameWithoutExtension(path)),
+                tags.Album,
+                tags.Artist,
+                lyrics: true,
+                cover: true,
+                silent: false);
+
+        /// <summary>手选只对本地音频开放；视频 / 网络流 / 没有当前曲目都直接说明。</summary>
+        private bool TryGetOnlineCandidatePath(out string path)
+        {
+            path = _track.Path ?? string.Empty;
+
+            if (path.Length == 0 || !File.Exists(path))
+            {
+                SetStatus("当前没有可查询的本地曲目");
+                return false;
+            }
+
+            if (IsVideoMedia(path))
+            {
+                SetStatus("当前是视频，不查歌词与封面");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static int CountLyricsLines(LyricsDocument document)
+        {
+            if (document.IsSynchronized) return document.Lines.Count;
+
+            return document.PlainText
+                .Replace("\r\n", "\n")
+                .Replace('\r', '\n')
+                .Split('\n')
+                .Count(line => !string.IsNullOrWhiteSpace(line));
+        }
+
+        /// <summary>冒烟测试入口：按当前曲目搜索候选（不弹模态窗口）。</summary>
+        internal Task<LrcApi.Result<IReadOnlyList<LyricHit>>> SearchOnlineCandidatesForTest()
+        {
+            if (!TryGetOnlineCandidatePath(out var path))
+                return Task.FromResult(LrcApi.Result<IReadOnlyList<LyricHit>>.Fail("当前没有可查询的本地曲目"));
+
+            return _online.SearchCandidatesAsync(
+                BuildOnlineLookupRequest(path, _track.Tags), CurrentOnlineEndpoint());
+        }
+
+        /// <summary>冒烟测试入口：直接应用一条候选（不走候选窗口）。</summary>
+        internal Task<bool> ApplyOnlineCandidateForTest(
+            string path, LyricHit hit, bool useLyrics, bool useCover) =>
+            ApplyOnlineCandidateAsync(path, hit, useLyrics, useCover, CurrentOnlineEndpoint());
 
         // =====================================================================
         // 触发

@@ -387,14 +387,166 @@ namespace 播放器.Core
             CancellationToken cancellationToken,
             Action<string>? note = null)
         {
+            var result = await SearchDetailedAsync(
+                endpoint, title, album, artist, cancellationToken).ConfigureAwait(true);
+
+            if (result.Error != null) note?.Invoke(result.Error);
+
+            return result.Hits;
+        }
+
+        /// <summary>
+        /// 批量搜索的"带状态码"版本：自动路径只用候选列表，手选窗口还要知道
+        /// 这次到底是没结果、要鉴权，还是服务端自己报错。
+        /// </summary>
+        private static async Task<(IReadOnlyList<LyricHit> Hits, HttpStatusCode Status, string? Error)>
+            SearchDetailedAsync(
+                Endpoint endpoint,
+                string? title,
+                string? album,
+                string? artist,
+                CancellationToken cancellationToken)
+        {
             var url = BuildUrl(endpoint.BaseUrl, "/api/v1/lyrics/advance",
                 ("title", title), ("album", album), ("artist", artist));
 
-            var (json, _, error) = await GetStringAsync(url, endpoint, cancellationToken).ConfigureAwait(true);
+            var (json, status, error) = await GetStringAsync(url, endpoint, cancellationToken)
+                .ConfigureAwait(true);
 
-            if (error != null) note?.Invoke(error);
+            return (ParseLyricsJson(json), status, error);
+        }
 
-            return ParseLyricsJson(json);
+        /// <summary>
+        /// 手动候选：把批量搜索结果原样交给界面，由用户自己选一条。
+        /// <para>
+        /// 自动路径的 <see cref="PickBest"/> 不变；这里只负责"搜到几条、为什么没搜到"，
+        /// 不替用户挑，也不写缓存。真正应用与落盘在窗体 / <see cref="OnlineLyricsService"/>。
+        /// </para>
+        /// </summary>
+        public static async Task<Result<IReadOnlyList<LyricHit>>> SearchCandidatesAsync(
+            Endpoint endpoint,
+            string? title,
+            string? album,
+            string? artist,
+            CancellationToken cancellationToken = default)
+        {
+            if (!endpoint.IsConfigured) return Result<IReadOnlyList<LyricHit>>.Fail(MissingBaseUrlMessage);
+
+            if (string.IsNullOrWhiteSpace(title) &&
+                string.IsNullOrWhiteSpace(album) &&
+                string.IsNullOrWhiteSpace(artist))
+            {
+                return Result<IReadOnlyList<LyricHit>>.Fail("没有曲名 / 专辑 / 歌手，没法搜歌词候选");
+            }
+
+            try
+            {
+                var result = await SearchDetailedAsync(
+                    endpoint, title, album, artist, cancellationToken).ConfigureAwait(true);
+
+                if (result.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    return Result<IReadOnlyList<LyricHit>>.Fail(DescribeAuth(endpoint));
+
+                if (result.Error != null)
+                    return Result<IReadOnlyList<LyricHit>>.Fail("歌词服务返回错误 " + result.Error);
+
+                if ((int)result.Status >= 500)
+                    return Result<IReadOnlyList<LyricHit>>.Fail(
+                        "歌词服务返回 HTTP " + (int)result.Status);
+
+                if (!result.Hits.Any())
+                    return Result<IReadOnlyList<LyricHit>>.Fail("LrcApi 没有返回歌词候选");
+
+                return Result<IReadOnlyList<LyricHit>>.Success(
+                    result.Hits, $"找到 {result.Hits.Count} 条候选");
+            }
+            catch (OperationCanceledException)
+            {
+                return Result<IReadOnlyList<LyricHit>>.Fail("已取消");
+            }
+            catch (Exception ex)
+            {
+                return Result<IReadOnlyList<LyricHit>>.Fail("连接歌词服务失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 把一条候选变成歌词文档（来源里写明“手动选择”）。
+        /// 没有歌词 / 只有 HTML 时返回 <c>null</c>，由调用方说清楚。
+        /// </summary>
+        public static LyricsDocument? ParseHitLyrics(LyricHit? hit)
+        {
+            if (hit == null || !LooksLikeLyrics(hit.Lyrics)) return null;
+
+            try
+            {
+                var detail = SafeDetail(hit);
+
+                var source = SourceText(string.IsNullOrWhiteSpace(detail)
+                    ? "手动选择"
+                    : detail + " · 手动选择");
+
+                var document = LyricsDocument.Parse(hit.Lyrics, source);
+                return document.IsEmpty ? null : document;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 下载候选里指定的那张封面（不重新搜索、不换成"最像的一条"）。
+        /// <para>
+        /// 仍然只把鉴权头发给用户配置的那台服务：封面常挂在第三方图床，密钥不能跟着过去。
+        /// 非 http(s) 地址直接拒绝，不把任意 URI 交给 <see cref="HttpClient"/>。
+        /// </para>
+        /// </summary>
+        public static async Task<Result<byte[]>> DownloadCoverAsync(
+            string? coverUrl,
+            Endpoint endpoint,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(coverUrl))
+                return Result<byte[]>.Fail("这条候选没有封面地址");
+
+            if (!Uri.TryCreate(coverUrl, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return Result<byte[]>.Fail("候选封面地址不是 http/https：" + coverUrl);
+            }
+
+            try
+            {
+                string? problem = null;
+                var authRequired = false;
+
+                var image = await TryGetImageAsync(
+                        coverUrl,
+                        endpoint,
+                        cancellationToken,
+                        text => problem ??= text,
+                        status =>
+                        {
+                            if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                                authRequired = true;
+                        })
+                    .ConfigureAwait(true);
+
+                if (LooksLikeImage(image)) return Result<byte[]>.Success(image!, "在线封面（候选）");
+
+                if (authRequired) return Result<byte[]>.Fail(DescribeAuth(endpoint));
+
+                return Result<byte[]>.Fail(problem ?? "候选封面地址下不下来");
+            }
+            catch (OperationCanceledException)
+            {
+                return Result<byte[]>.Fail("已取消");
+            }
+            catch (Exception ex)
+            {
+                return Result<byte[]>.Fail("连接封面服务失败：" + ex.Message);
+            }
         }
     }
 }

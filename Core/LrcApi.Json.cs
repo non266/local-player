@@ -74,6 +74,22 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 一条候选的分数：带时间轴 +40、标题相似度 ×2、歌手相似度。
+        /// <para>
+        /// 自动路径用 <see cref="PickBest"/>；手选窗口用同一个分数排序并标“推荐”，
+        /// 但最终用哪一条由用户点，不由分数决定。
+        /// </para>
+        /// </summary>
+        public static int ScoreHit(LyricHit hit, string? title, string? artist)
+        {
+            if (hit == null) return int.MinValue;
+
+            return (hit.IsSynchronized ? 40 : 0)
+                   + Similarity(hit.Title, title) * 2
+                   + Similarity(hit.Artist, artist);
+        }
+
+        /// <summary>
         /// 从候选里挑一条最像的。
         /// <para>
         /// 打分而不是"取第一条"：批量搜索会把各种翻唱、现场版一起返回，歌手对不上的那条经常排在前面。
@@ -91,9 +107,7 @@ namespace 播放器.Core
             {
                 if (string.IsNullOrWhiteSpace(hit.Lyrics)) continue;
 
-                var score = (hit.IsSynchronized ? 40 : 0)
-                            + Similarity(hit.Title, title) * 2
-                            + Similarity(hit.Artist, artist);
+                var score = ScoreHit(hit, title, artist);
 
                 if (score <= bestScore) continue;
 

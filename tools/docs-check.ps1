@@ -324,6 +324,15 @@ Assert-Absent "docs\参考手册.md" $reference "一级、只在本次窗口" "1
 Assert-Absent "README.md" $readme "撤销最近一次移除或清空" "1.35.0 起撤销覆盖添加 / 移除 / 清空 / 移动 / 排序，旧口径不能留着"
 Assert-Absent "docs\介绍.md" $intro "只在本次程序会话内" "1.35.0 起回收站落盘，旧的会话内限制句不能留着"
 
+# 1.36.0：在线歌词 / 封面候选手选。
+Assert-Contains "README.md" $readme "从候选里手选" "README 要写在线歌词 / 封面手选入口"
+Assert-Contains "docs\介绍.md" $intro "从候选里手选" "介绍要写在线歌词 / 封面手选入口"
+Assert-Contains "docs\参考手册.md" $reference "从候选里手选" "参考手册要写在线歌词 / 封面手选入口"
+Assert-Contains "docs\参考手册.md" $reference "手动选择" "参考手册要写手选来源标记"
+Assert-Contains "docs\参考手册.md" $reference "最多列 **100** 条" "参考手册要写候选上限"
+Assert-Absent "docs\参考手册.md" $reference "它只挑一条最像的" "1.36.0 起有候选手选，旧的「只能挑一条」口径不能留着"
+Assert-Absent "docs\参考手册.md" $reference "挑错了就用「重新获取当前曲目（忽略缓存）」再来一次" "1.36.0 起先手选，旧口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

@@ -187,6 +187,8 @@ namespace 播放器
 
         public MainForm(string[]? startupArgs, SingleInstance? singleInstance = null)
         {
+            SessionProcessToken.EnterWindow();
+
             InitializeComponent();
 
             // 标签读取队列要最先建好：构造函数里就可能开始播启动媒体（OnPlaybackOpened 会用它）。
@@ -203,6 +205,10 @@ namespace 播放器
 
             _startupArgs = startupArgs ?? Array.Empty<string>();
             _settings = AppSettings.Load();
+
+            // 1.37.0：先读上次退出时的快照（只读）；草稿恢复要等窗口显示出来再做，
+            // 否则启动恢复的事件会把真正的崩溃草稿覆盖掉。
+            InitializeSessionSnapshots();
 
             // 1.35.0：歌单回收站按 30 天 / 100 条在启动时清一次。
             // 失败不挡启动；记录只写日志，不打扰用户。

@@ -133,6 +133,11 @@ namespace 播放器
             base.OnShown(e);
 
             UpdateTaskbarIcons();
+
+            // 1.37.0：先判定草稿（正常关闭留下的会在这里静默丢掉），再开始滚动写草稿。
+            // 顺序不能反：启动恢复会改列表，先写草稿会把真正的崩溃现场覆盖掉。
+            MaybeOfferSessionDraftRecovery();
+            StartSessionDraftTracking();
         }
 
         /// <summary>从托盘 / 最小化回来时也补一次（可见性守卫会挡住"还没显示"的那些调用）。</summary>

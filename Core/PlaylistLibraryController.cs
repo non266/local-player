@@ -28,6 +28,27 @@ namespace 播放器.Core
         Discard
     }
 
+    /// <summary>关闭程序时对「当前歌单有未保存改动」的回答。</summary>
+    public enum PlaylistCloseAnswer
+    {
+        /// <summary>什么都不做，窗口继续开着。</summary>
+        Cancel,
+
+        /// <summary>先覆盖保存当前歌单，再关。</summary>
+        Save,
+
+        /// <summary>不写歌单文件，直接关。</summary>
+        Discard
+    }
+
+    /// <summary>
+    /// 关闭前的询问。窗体弹真的 MessageBox，测试给一个假的就能把三支都走一遍。
+    /// </summary>
+    public interface IPlaylistClosePrompter
+    {
+        PlaylistCloseAnswer Ask(string playlistName, int itemCount);
+    }
+
     /// <summary>询问时要摆在界面上的上下文。</summary>
     public readonly struct PlaylistReplaceContext
     {
@@ -183,6 +204,41 @@ namespace 播放器.Core
                 return saveCurrent();
 
             return answer != PlaylistReplaceAnswer.Cancel;
+        }
+
+        /// <summary>
+        /// 关闭程序前要不要问「保存 / 不保存 / 取消」。
+        /// <para>
+        /// 只问<b>命名歌单</b>且真有改动、列表非空的情况。临时列表关闭时照旧不打断用户：
+        /// 它还有「上次退出时的列表」可以找回，不值得每次关窗都拦一下。
+        /// </para>
+        /// </summary>
+        public bool ShouldAskOnClose(int itemCount) =>
+            itemCount > 0 && Modified && CurrentName.Length > 0;
+
+        /// <summary>
+        /// 关闭前的询问与「先保存再关」这一步。
+        /// <para>
+        /// <paramref name="saveCurrent"/> 返回 <c>false</c>（保存失败）时必须<b>不关</b>，
+        /// 否则用户在「是」里选的那次保存就白选了；返回 <c>false</c> 给调用方取消关窗。
+        /// </para>
+        /// </summary>
+        public bool ConfirmClose(
+            int itemCount,
+            Func<bool> saveCurrent,
+            IPlaylistClosePrompter prompter)
+        {
+            if (saveCurrent == null) throw new ArgumentNullException(nameof(saveCurrent));
+            if (prompter == null) throw new ArgumentNullException(nameof(prompter));
+
+            if (!ShouldAskOnClose(itemCount)) return true;
+
+            return prompter.Ask(CurrentName, itemCount) switch
+            {
+                PlaylistCloseAnswer.Save => saveCurrent(),
+                PlaylistCloseAnswer.Discard => true,
+                _ => false
+            };
         }
     }
 }

@@ -124,6 +124,41 @@ namespace 播放器.Core
             return result;
         }
 
+        /// <summary>
+        /// 歌单文件里的路径序列是否和给定列表一致（顺序、数量、大小写规则都算）。
+        /// <para>
+        /// 用于「载入上次退出时的列表」时判断：磁盘上那份歌单跟快照是不是同一份内容。
+        /// 读不出来返回 <c>false</c>——宁可把它标成「未保存」，也不静默覆盖磁盘上的版本。
+        /// </para>
+        /// </summary>
+        public static bool MatchesSavedContent(string? name, IReadOnlyList<string>? paths)
+        {
+            if (paths == null) return false;
+
+            var file = ResolvePath(name);
+            if (file == null) return false;
+
+            List<string> saved;
+
+            try
+            {
+                saved = PlaylistFile.ReadPaths(file);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            if (saved.Count != paths.Count) return false;
+
+            for (var i = 0; i < saved.Count; i++)
+            {
+                if (!string.Equals(saved[i], paths[i], StringComparison.OrdinalIgnoreCase)) return false;
+            }
+
+            return true;
+        }
+
         /// <summary>把歌单改名。成功时 <paramref name="newName"/> 是实际用的名字。</summary>
         public static bool Rename(string oldName, string newName, out string newNameOut, out string error)
         {

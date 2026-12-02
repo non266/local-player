@@ -214,6 +214,7 @@ $readme = Read-Lines "README.md"
 $intro = Read-Lines "docs\介绍.md"
 $architecture = Read-Lines "docs\ARCHITECTURE.md"
 $reference = Read-Lines "docs\参考手册.md"
+$changelog = Read-Lines "CHANGELOG.md"
 
 Assert-Contains "README.md" $readme (".NET " + $sdkMajor + " SDK") ("环境要求里的 SDK 要跟 global.json 一致（现在是 " + $sdk + "）")
 Assert-Contains "README.md" $readme $sdk "环境要求里要写出 global.json 钉住的那个版本号"
@@ -332,6 +333,15 @@ Assert-Contains "docs\参考手册.md" $reference "手动选择" "参考手册�
 Assert-Contains "docs\参考手册.md" $reference "最多列 **100** 条" "参考手册要写候选上限"
 Assert-Absent "docs\参考手册.md" $reference "它只挑一条最像的" "1.36.0 起有候选手选，旧的「只能挑一条」口径不能留着"
 Assert-Absent "docs\参考手册.md" $reference "挑错了就用「重新获取当前曲目（忽略缓存）」再来一次" "1.36.0 起先手选，旧口径不能留着"
+
+# 1.37.0：播放列表会话保护。
+Assert-Contains "README.md" $readme "会话保护（1.37.0）" "README 要写会话保护"
+Assert-Contains "README.md" $readme "载入上次退出时的列表" "README 要写上次列表入口"
+Assert-Contains "docs\介绍.md" $intro "会话保护（1.37.0）" "介绍要写会话保护"
+Assert-Contains "docs\参考手册.md" $reference "会话保护（1.37.0）" "参考手册要写会话保护"
+Assert-Contains "docs\参考手册.md" $reference "session-draft.json" "参考手册要写会话草稿文件"
+Assert-Contains "docs\参考手册.md" $reference "不自动播放" "参考手册要写恢复 / 载入不自动播放"
+Assert-Contains "CHANGELOG.md" $changelog "播放列表会话保护" "CHANGELOG 要写会话保护"
 
 # ---------------------------------------------------------------- 摘要
 

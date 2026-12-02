@@ -11,16 +11,22 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 58,558 行 / **222 个文件** |
-| `Core/` | 20,314 行 / 99 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 59,793 行 / **227 个文件** |
+| `Core/` | 20,933 行 / 102 个文件 |
 | `Ui/` | 21,434 行 / 78 个文件 |
-| `MainForm*` 这一族 partial | 16,733 行 / **44 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 37,151 行 / 105 个文件 |
+| `MainForm*` 这一族 partial | 17,349 行 / **46 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 38,127 行 / 108 个文件 |
 
-> 数字最后一次量是在 **2026-12-01（1.36.0：在线歌词 / 封面候选手选）**。
-> 1.36.0 新增 `Ui/OnlineCandidateDialog` 一个产品文件（221 → 222），
+> 数字最后一次量是在 **2026-12-02（1.37.0：播放列表会话保护）**。
+> 1.37.0 新增 `Core/SessionSnapshot` / `SessionSnapshotStore` / `SessionDraftWriter` 三个产品文件
+> 与 `MainForm.SessionRecovery` / `MainForm.SessionPrompts` 两个 partial（222 → 227），冒烟新增
+> `Program.PlaylistSession.Core` / `.MainForm` / `.Recovery` 三个文件（105 → 108）；
+> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 17 项里），详情见 §56。
+>
+> 1.36.0 那一版的记录（2026-12-01：在线歌词 / 封面候选手选）：
+> 新增 `Ui/OnlineCandidateDialog` 一个产品文件（221 → 222），
 > 冒烟新增 `Program.OnlineLyrics.Candidates` / `.EndToEnd` 两个文件（103 → 105）；
-> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 16 项里），详情见 §55。
+> 仍是 35 / 40，详情见 §55。
 >
 > 1.35.0 那一版的记录（2026-11-30：歌单回收站 + 播放列表完整编辑历史）：
 > 新增 `Core/PlaylistRecycleBin` / `Core/PlaylistEditHistory` / `Ui/PlaylistRecycleDialog`
@@ -2273,3 +2279,27 @@ ThumbnailQueue（专用线程）
   手选结果写入后，同一首再次打开直接从缓存取。本地 `.lrc` / 内嵌歌词的优先级不变。
 - **测试**：并入第 16 项（仍 35 / 40）：候选搜索 / 排序、选中哪条应用哪条、预览与默认勾选、
   缓存写入与再次取回、封面失败保留歌词、取消与空候选。新增 2 个冒烟分部文件。
+
+## 56. 播放列表会话保护（1.37.0）
+
+- **缺口**：关闭只写 `settings.json` 的 `LastPlaylist`，不询问未保存改动；默认又不恢复会话，
+  所以「改了命名歌单 → 直接关窗」既不更新歌单文件，也不让用户再确认一次。
+- **数据**：`Core/SessionSnapshot` 只描述列表（路径顺序、当前项、排序、歌单名 / 未保存标记），
+  不碰播放位置；`Core/SessionSnapshotStore` 用 `SafeFile` 原子写两个文件：
+  `session-last.json`（正常退出）与 `session-draft.json`（运行中滚动草稿）。
+  版本 / 条数 / 大小都有上限，坏文件按没有处理，不抛到界面。
+- **关闭**：`PlaylistLibraryController.ConfirmClose` 只对「命名歌单 + Modified + 非空」发问；
+  Save 走现有 `SaveCurrentListToPlaylist`，失败就不关；Discard 不写歌单；Cancel 不关。
+  退全屏放在询问之后，取消关闭不会先把全屏退掉。系统关机 / 注销 / 任务管理器不询问。
+- **草稿**：`MainForm.SessionRecovery` 在 `OnShown` 的恢复判定**之后**才订阅列表事件，
+  1.5 秒合并一次，抓快照交给 `Core/SessionDraftWriter` 的后台单写者；
+  关闭时 `StopAndFlush` 同步写最终草稿，正常关闭**不删草稿**。只 Dispose 没 Close 时删草稿，
+  避免测试 / 宿主留下假会话。
+- **恢复**：下次启动先比较草稿与 `session-last`、当前列表；一致就静默删除草稿，只有不一致才问。
+  Yes 应用快照（不自动播放），No 丢弃。歌单名还在但磁盘内容不同时标「未保存」，
+  用 `PlaylistLibrary.MatchesSavedContent` 比较，不静默覆盖。
+- **菜单**：`文件 → 播放列表 → 载入上次退出时的列表` 读 `session-last`，与自动恢复开关无关；
+  载入前复用替换询问，载入后恢复列表 / 当前项 / 排序，不恢复播放、队列、筛选与撤销栈。
+- **测试**：并入第 17 项（仍 35 / 40）：快照 JSON / 上限 / 坏文件、关闭三分支、
+  保存失败不关、正常关闭不弹恢复、草稿恢复 Yes / No、上次列表菜单与磁盘内容不同标未保存、
+  只 Dispose 清草稿。新增 3 个冒烟分部文件。

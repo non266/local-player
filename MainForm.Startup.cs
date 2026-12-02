@@ -460,7 +460,8 @@ namespace 播放器
         /// 网络串流不查（它本来就没有"文件在不在"这回事）。
         /// </para>
         /// </summary>
-        private void CheckRestoredFilesInBackground(IReadOnlyList<string> files)
+        private void CheckRestoredFilesInBackground(
+            IReadOnlyList<string> files, string contextLabel = "上次的列表")
         {
             var candidates = files.Where(path => !MediaFormats.IsLocationUri(path)).ToList();
 
@@ -491,7 +492,7 @@ namespace 播放器
                 {
                     if (IsDisposed || !IsHandleCreated) return;
 
-                    BeginInvoke(new Action(() => MarkMissingRestoredFiles(missing)));
+                    BeginInvoke(new Action(() => MarkMissingRestoredFiles(missing, contextLabel)));
                 }
                 catch (Exception ex)
                 {
@@ -501,7 +502,7 @@ namespace 播放器
         }
 
         /// <summary>把"现在打不开"的那几条在列表里标出来，并说一句总数。</summary>
-        private void MarkMissingRestoredFiles(IReadOnlyList<string> missing)
+        private void MarkMissingRestoredFiles(IReadOnlyList<string> missing, string contextLabel)
         {
             if (IsDisposed) return;
 
@@ -522,8 +523,8 @@ namespace 播放器
 
             RefreshPlaylistView();
 
-            SetStatus($"上次的列表里有 {marked} 项现在打不开（网络盘离线或文件被移走），已经在列表里标出来了");
-            AppLog.Info($"启动核对：上次的播放列表里 {marked} 项打不开，已标记（共核对 {set.Count} 条路径）");
+            SetStatus($"{contextLabel}里有 {marked} 项现在打不开（网络盘离线或文件被移走），已经在列表里标出来了");
+            AppLog.Info($"{contextLabel}核对：{marked} 项打不开，已标记（共核对 {set.Count} 条路径）");
         }
 
         private void HandleStartupFiles()

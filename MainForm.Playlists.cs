@@ -148,6 +148,22 @@ namespace 播放器
 
             items.Add(new ToolStripSeparator());
 
+            // 1.37.0：上次正常退出时的列表，与「启动时恢复上次播放列表」开关无关。
+            var lastSession = _lastSessionSnapshot;
+            var loadLast = new ToolStripMenuItem(lastSession is { HasContent: true }
+                ? $"载入上次退出时的列表（{lastSession.Paths.Count} 项）"
+                : "载入上次退出时的列表（没有记录）")
+            {
+                Name = "menuLoadLastSession",
+                Enabled = lastSession is { HasContent: true },
+                ToolTipText = "上次正常关闭时保存的列表；不自动播放，载入前会先问要不要替换当前列表"
+            };
+
+            loadLast.Click += (s, e) => LoadLastSessionSnapshot();
+            items.Add(loadLast);
+
+            items.Add(new ToolStripSeparator());
+
             var create = new ToolStripMenuItem("新建空歌单…")
             {
                 ToolTipText = "新建一个空歌单并切过去（当前列表会被清空，会先问一句）"

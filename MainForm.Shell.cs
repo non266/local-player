@@ -335,14 +335,44 @@ namespace 播放器
                 return;
             }
 
+            // 1.37.0：命名歌单有未保存改动时先问一句。系统关机 / 注销 / 任务管理器
+            // 来不及问，直接走最终快照；草稿能让下次启动把列表捞回来。
+            if (e.CloseReason == CloseReason.UserClosing && !ConfirmClosingPlaylist())
+            {
+                e.Cancel = true;
+
+                // 这次若是托盘「退出」发起的，取消之后要把标志复位，否则下次点 X
+                // 会绕过「关闭时缩到托盘」的设置。
+                _exiting = false;
+                return;
+            }
+
             if (IsFullscreen)
                 ExitFullscreen();
 
             // 关窗之前把当前进度存下来，下次打开才能接着播。
             // 退出路径上历史必须同步落盘（后台写可能赶不上进程结束）。
             FlushHistory();
+
+            // 先写设置与「上次退出时的列表」，再写最终草稿：最终草稿的 Finalized 标记
+            // 取决于上次快照是否写成功。正常关闭会接着把草稿删掉；删失败时下次启动看到
+            // Finalized 也不会误报。若关闭中途被杀，留下的还是编辑中的未定稿草稿。
             SaveSession();
+            FlushSessionDraftForClose(_sessionLastSnapshotSaved);
+
+            _sessionFinalized = true;
         }
+
+        private bool ConfirmClosingPlaylist() =>
+            _playlists.ConfirmClose(
+                _playlist.Count,
+                () =>
+                {
+                    var saved = SaveCurrentListToPlaylist(_playlists.CurrentName, "已更新歌单");
+                    if (!saved) SetStatus("关闭已取消：歌单没有保存成功");
+                    return saved;
+                },
+                ClosePrompter);
 
         private void OnFormClosedInternal(object? sender, FormClosedEventArgs e) => ShutdownForm();
 
@@ -362,9 +392,17 @@ namespace 播放器
             if (_shutdown) return;
             _shutdown = true;
 
+            SessionProcessToken.LeaveWindow();
+
             // 1.29.0：每做一段记一行。挂死时看门狗把这份"走到哪一步"写进 smoke-journal.txt，
             // 下一轮就不用再猜是卡在放引擎、还是卡在放系统媒体控件。
             ShutdownTrace.Begin();
+
+            // 1.37.0：正常 Close 已经在 OnFormClosing 里写过最终草稿与上次快照；
+            // 上次快照写成功就把草稿删掉（下次启动不再需要它）。只 Dispose 没 Close
+            // （冒烟里的 using）不是用户关闭，也删掉草稿，别污染下一次启动。
+            if (!_sessionFinalized) CleanupSessionOnDispose();
+            else if (_sessionLastSnapshotSaved) TryDeleteDraftQuietly();
 
             ShutdownTrace.Step("刷新历史");
             FlushHistory();
@@ -380,6 +418,11 @@ namespace 播放器
             _uiTimer.Dispose();
             _skipTimer.Stop();
             _skipTimer.Dispose();
+
+            // 1.37.0：草稿计时器 / 后台写入器。最终草稿已经在 OnFormClosing 里同步写过。
+            ShutdownTrace.Step("停会话草稿");
+            DisposeSessionDraftResources();
+
             DisposeVideoMenu();
 
             // 音频卡片与全屏进度条都是模块自己的窗口 / 计时器，一起收。
@@ -515,6 +558,10 @@ namespace 播放器
             _settings.LastPlaylist = _playlist.GetPaths();
             _settings.LastPlaylistIndex = _playlist.CurrentIndex;
             _settings.CurrentPlaylistName = _playlists.CurrentName;
+
+            // 1.37.0：独立于 settings 的「上次退出时的列表」，供菜单手动载入。
+            // 自动恢复仍走 settings，两者互不替代。写成功之后关闭收尾才会删草稿。
+            _sessionLastSnapshotSaved = SaveLastSessionSnapshot();
 
             if (!IsFullscreen)
             {

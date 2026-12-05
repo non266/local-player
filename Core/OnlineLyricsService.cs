@@ -116,6 +116,9 @@ namespace 播放器.Core
         private readonly Dictionary<string, (byte[] Data, string Mime)> _covers =
             new Dictionary<string, (byte[] Data, string Mime)>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>哪些歌词是手选的（1.38.0：下次加载要压过本地歌词，直到用户改回）。</summary>
+        private readonly HashSet<string> _manualLyrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
         /// 这一批里有哪些歌词 / 封面是"从磁盘缓存读出来的"（不是这次联网要来的）。
         /// <para>界面上要分别说「本地缓存」还是「本次运行已取过」——光看"有没有"分不出来：
@@ -168,7 +171,10 @@ namespace 播放器.Core
         public bool HasLyrics(string path) => TryGetLyrics(path, out _);
 
         public bool TryGetLyrics(string path, out LyricsDocument? document) =>
-            TryGetLyrics(path, out document, out _);
+            TryGetLyrics(path, out document, out _, out _);
+
+        public bool TryGetLyrics(string path, out LyricsDocument? document, out bool fromDisk) =>
+            TryGetLyrics(path, out document, out fromDisk, out _);
 
         /// <summary>
         /// 取已经取过的歌词：先内存、再磁盘。
@@ -176,26 +182,39 @@ namespace 播放器.Core
         /// 磁盘命中会顺手填回内存——所以 <see cref="Decide"/> 问完"缺不缺"之后，
         /// 界面那边再取一次走的是内存，不会重复读盘。
         /// </para>
+        /// <para>1.38.0：<paramref name="manual"/> 表示这一条是手选的，界面据此决定是否压过本地歌词。</para>
         /// </summary>
-        public bool TryGetLyrics(string path, out LyricsDocument? document, out bool fromDisk)
+        public bool TryGetLyrics(
+            string path, out LyricsDocument? document, out bool fromDisk, out bool manual)
         {
             fromDisk = false;
+            manual = false;
+
+            if (string.IsNullOrEmpty(path))
+            {
+                document = null;
+                return false;
+            }
 
             lock (_sync)
             {
                 if (_lyrics.TryGetValue(path, out var found))
                 {
                     document = found;
+                    manual = _manualLyrics.Contains(path);
                     return true;
                 }
             }
 
-            if (_cache != null && _cache.TryReadLyrics(path, out var cached) && cached != null)
+            if (_cache != null &&
+                _cache.TryReadLyrics(path, out var cached, out var cachedManual) &&
+                cached != null)
             {
-                RememberLyrics(path, cached);
+                RememberLyrics(path, cached, cachedManual);
 
                 document = cached;
                 fromDisk = true;
+                manual = cachedManual;
                 return true;
             }
 
@@ -203,31 +222,59 @@ namespace 播放器.Core
             return false;
         }
 
-        public void StoreLyrics(string path, LyricsDocument document)
+        /// <summary>这一首有没有手选歌词；有就取出来（1.38.0 的「改回本地」与加载优先级用）。</summary>
+        public bool TryGetManualLyrics(string path, out LyricsDocument? document)
+        {
+            if (TryGetLyrics(path, out document, out _, out var manual) && manual) return true;
+
+            document = null;
+            return false;
+        }
+
+        public bool HasManualLyrics(string path) => TryGetManualLyrics(path, out _);
+
+        /// <summary>存歌词；<paramref name="manual"/> 为真表示这是用户手选的那一条。</summary>
+        public void StoreLyrics(string path, LyricsDocument document, bool manual = false)
         {
             lock (_sync)
             {
-                if (_lyrics.Count >= LyricsCacheLimit) _lyrics.Clear();
+                if (_lyrics.Count >= LyricsCacheLimit)
+                {
+                    _lyrics.Clear();
+                    _lyricsFromDisk.Clear();
+                    _manualLyrics.Clear();
+                }
 
                 _lyrics[path] = document;
                 _lyricsFromDisk.Remove(path);
+
+                if (manual) _manualLyrics.Add(path);
+                else _manualLyrics.Remove(path);
 
                 // 有新的东西进来了：下次再失败还要说（不然一句"没找到"会被永远压住）
                 _lastReport = null;
             }
 
             // 落盘放在锁外面：写文件不该挡住别的线程问"有没有"
-            _cache?.WriteLyrics(path, document);
+            _cache?.WriteLyrics(path, document, manual);
         }
 
-        private void RememberLyrics(string path, LyricsDocument document)
+        private void RememberLyrics(string path, LyricsDocument document, bool manual)
         {
             lock (_sync)
             {
-                if (_lyrics.Count >= LyricsCacheLimit) _lyrics.Clear();
+                if (_lyrics.Count >= LyricsCacheLimit)
+                {
+                    _lyrics.Clear();
+                    _lyricsFromDisk.Clear();
+                    _manualLyrics.Clear();
+                }
 
                 _lyrics[path] = document;
                 _lyricsFromDisk.Add(path);
+
+                if (manual) _manualLyrics.Add(path);
+                else _manualLyrics.Remove(path);
             }
         }
 
@@ -291,6 +338,19 @@ namespace 播放器.Core
             }
         }
 
+        /// <summary>忘掉某一首的歌词与手选标记（封面那份不动；1.38.0 的「改回本地」用它）。</summary>
+        public void ClearLyricsEntry(string path)
+        {
+            lock (_sync)
+            {
+                _lyrics.Remove(path);
+                _lyricsFromDisk.Remove(path);
+                _manualLyrics.Remove(path);
+            }
+
+            _cache?.ClearLyricsEntry(path);
+        }
+
         /// <summary>忘掉取过的歌词（内存与磁盘都忘；封面那份不动）。</summary>
         public void ClearLyrics()
         {
@@ -298,6 +358,7 @@ namespace 播放器.Core
             {
                 _lyrics.Clear();
                 _lyricsFromDisk.Clear();
+                _manualLyrics.Clear();
             }
 
             _cache?.ClearLyrics();
@@ -324,6 +385,7 @@ namespace 播放器.Core
                 _covers.Clear();
                 _lyricsFromDisk.Clear();
                 _coversFromDisk.Clear();
+                _manualLyrics.Clear();
             }
 
             _cache?.Clear();
@@ -338,6 +400,7 @@ namespace 播放器.Core
                 _covers.Remove(path);
                 _lyricsFromDisk.Remove(path);
                 _coversFromDisk.Remove(path);
+                _manualLyrics.Remove(path);
             }
 
             _cache?.ClearEntry(path);

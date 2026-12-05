@@ -11,17 +11,23 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 59,793 行 / **227 个文件** |
-| `Core/` | 20,933 行 / 102 个文件 |
-| `Ui/` | 21,434 行 / 78 个文件 |
-| `MainForm*` 这一族 partial | 17,349 行 / **46 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 38,127 行 / 108 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 60,918 行 / **230 个文件** |
+| `Core/` | 21,538 行 / 103 个文件 |
+| `Ui/` | 21,758 行 / 79 个文件 |
+| `MainForm*` 这一族 partial | 17,541 行 / **47 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 38,764 行 / 110 个文件 |
 
-> 数字最后一次量是在 **2026-12-02（1.37.0：播放列表会话保护）**。
-> 1.37.0 新增 `Core/SessionSnapshot` / `SessionSnapshotStore` / `SessionDraftWriter` 三个产品文件
+> 数字最后一次量是在 **2026-12-05（1.38.0：歌单历史 + 手选歌词锁定）**。
+> 1.38.0 新增 `Core/PlaylistVersionStore` / `Ui/PlaylistHistoryDialog` /
+> `MainForm.PlaylistHistory` 三个产品文件（227 → 230），冒烟新增
+> `Program.PlaylistHistory` / `Program.OnlineLyrics.ManualCache` 两个文件（108 → 110）；
+> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 16 / 17 项里），详情见 §57。
+>
+> 1.37.0 那一版的记录（2026-12-02：播放列表会话保护）：
+> 新增 `Core/SessionSnapshot` / `SessionSnapshotStore` / `SessionDraftWriter` 三个产品文件
 > 与 `MainForm.SessionRecovery` / `MainForm.SessionPrompts` 两个 partial（222 → 227），冒烟新增
 > `Program.PlaylistSession.Core` / `.MainForm` / `.Recovery` 三个文件（105 → 108）；
-> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 17 项里），详情见 §56。
+> 仍是 35 / 40，详情见 §56。
 >
 > 1.36.0 那一版的记录（2026-12-01：在线歌词 / 封面候选手选）：
 > 新增 `Ui/OnlineCandidateDialog` 一个产品文件（221 → 222），
@@ -2276,7 +2282,8 @@ ThumbnailQueue（专用线程）
   两个复选框（歌词、封面）按“有没有”和“当前有没有封面”决定默认值；最多列 100 条。
   `MainForm.OnlineLyrics` 排序、开窗口、应用选中项；封面下载失败不回滚歌词。
 - **缓存**：沿用 `OnlineCache` 的现有 JSON 格式与 128 MB 上限，不升版本、不迁移；
-  手选结果写入后，同一首再次打开直接从缓存取。本地 `.lrc` / 内嵌歌词的优先级不变。
+  手选结果写入后，同一首再次打开直接从缓存取。1.38.0 起手选歌词带 `manual` 标记，
+  加载时压过本地 `.lrc` / 内嵌歌词（见 §57）；自动在线结果仍不压本地。
 - **测试**：并入第 16 项（仍 35 / 40）：候选搜索 / 排序、选中哪条应用哪条、预览与默认勾选、
   缓存写入与再次取回、封面失败保留歌词、取消与空候选。新增 2 个冒烟分部文件。
 
@@ -2303,3 +2310,30 @@ ThumbnailQueue（专用线程）
 - **测试**：并入第 17 项（仍 35 / 40）：快照 JSON / 上限 / 坏文件、关闭三分支、
   保存失败不关、正常关闭不弹恢复、草稿恢复 Yes / No、上次列表菜单与磁盘内容不同标未保存、
   只 Dispose 清草稿。新增 3 个冒烟分部文件。
+
+## 57. 歌单历史与手选歌词锁定（1.38.0）
+
+- **A 的缺口**：覆盖保存只走 `PlaylistFile.Save` 的原子写，磁盘上的旧内容被直接换掉；
+  歌单回收站只管“删除”，管不到“保存了一个错的内容”。所以这是最后一个“一次误点就没”的入口。
+- **留版**：`Core/PlaylistVersionStore` 在 `PlaylistLibrary.Save` / `Import(overwrite:true)`
+  真正写盘之前，把原文件的**原始字节**放进 `数据目录\播放列表历史\<歌单名>\version-<guid>.snapshot`。
+  用 `.snapshot` 而不是 `.m3u8`：历史目录不能被歌单库列出来，也不能按历史目录解析相对路径。
+  文件创建时间 = 留版时间（20 版 / 90 天清理），最后写入时间 = 原歌单的内容时间（界面显示）。
+- **失败即中止**：留版抛错就阻止写盘。这是有意的取舍——宁可这次保存失败，也不能出现
+  “旧内容没留、新内容写坏/写错”的组合；调用方把错误写进状态栏，原文件保持不动。
+- **恢复**：先给当前磁盘版留一档，再 `SafeFile.WriteAllBytes` 写回选中版本；所以恢复本身可回退。
+  坏版本（空 / 没有 `#EXTM3U`）拒绝；当前歌单有未保存改动时确认框额外说明会被丢弃。
+  当前歌单恢复后走 `LoadPlaylistFromLibrary(..., replace:true)` 重新载入，会停止播放。
+- **名字谱系**：改名时 `PlaylistVersionStore.Rename` 搬目录（失败只记日志，不阻止改名）；
+  删除后同名新建在首次 `Save` 时 `Reset` 旧历史；从回收站恢复不经过 `Save`，历史保留。
+- **界面**：`MainForm.PlaylistHistory` 在「覆盖保存」下插入「歌单历史（N 版）…」，
+  `Ui/PlaylistHistoryDialog` 只做列表 / 恢复选择 / 删除；恢复确认与重载在主窗体。
+- **B 的数据**：`OnlineCache` 的歌词 JSON 增加可选 `manual`，`v` 仍是 1，旧条目默认 false。
+  `OnlineLyricsService` 在内存里另记 `_manualLyrics`；`StoreLyrics(..., manual:true)` 只由手选调用，
+  自动获取仍写 false。`TryGetManualLyrics` 同时覆盖内存与磁盘。
+- **B 的优先级**：`MainForm.ApplyMetadata` 在非 pending 阶段先查手选缓存；命中就覆盖
+  `_track.Apply` 得到的本地歌词，并把这个结果传给 `QueueOnlineLookup`（因此不再联网）。
+  `MainForm.UseLocalLyrics` 清歌词缓存与标记、重读本地、`allowOnlineLookup:false`，封面不动。
+- **测试**：并入第 16 / 17 项（仍 35 / 40）：历史原始字节 / 20 版 90 天 / 恢复前留档 /
+  历史写不进去拒绝覆盖 / 改名与同名重置；`manual` 往返 / 旧 JSON 兼容 / 自动缓存不标手选 /
+  手选压过本地 / 改回本地。新增 2 个冒烟分部文件。

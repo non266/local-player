@@ -193,6 +193,9 @@ namespace 播放器
                 overwrite.Click += (s, e) => OverwriteCurrentPlaylist();
                 items.Add(overwrite);
 
+                // 1.38.0：覆盖前的旧版自动留档，这里是查看 / 恢复入口。
+                AddPlaylistHistoryMenu(items);
+
                 var reload = new ToolStripMenuItem($"重新载入「{caption}」（放弃改动）") { Enabled = _playlists.Modified };
                 reload.Click += (s, e) => TryLoadPlaylist(_playlists.CurrentName, append: false);
                 items.Add(reload);
@@ -480,7 +483,11 @@ namespace 播放器
                 return;
             }
 
-            SaveCurrentListToPlaylist(_playlists.CurrentName, "已更新歌单");
+            if (SaveCurrentListToPlaylist(_playlists.CurrentName, "已更新歌单"))
+            {
+                SetStatus($"已更新歌单「{_playlists.CurrentName}」：{_playlist.Count} 项"
+                          + "（覆盖前的版本可在「歌单历史」里找回）");
+            }
         }
 
         private void RenameCurrentPlaylist()

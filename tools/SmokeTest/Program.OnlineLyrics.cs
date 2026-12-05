@@ -21,6 +21,7 @@ namespace SmokeTest
         {
             if (!CheckLrcApiPureFunctions()) return false;
             if (!CheckOnlineServicePure()) return false;
+            if (!CheckManualLyricsCacheCore()) return false;
             if (!CheckOnlineLookupEndToEnd()) return false;
             if (!CheckOnlineCandidateSelection()) return false;
 

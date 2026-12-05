@@ -19,9 +19,9 @@ namespace 播放器
     /// 才按"曲名 + 专辑 + 歌手"去 <see cref="LrcApi"/> 上要一份。
     /// </para>
     /// <para>
-    /// <b>不写盘</b>：取回来的歌词与封面只在本次运行里用（存在内存缓存里，
-    /// 换回同一首歌不用重新联网），不会往用户的音乐目录里丢文件。
-    /// 这是明确的取舍——想离线复用就自己另存一份 <c>.lrc</c>。
+    /// 1.20.0 起结果落进数据目录的 <c>online-cache</c>（重启仍可用）；1.38.0 起
+    /// **手选歌词**额外带标记，下次加载压过本地 <c>.lrc</c> / 内嵌歌词，直到用户点
+    /// 「改回本地歌词」。程序仍然不会往用户的音乐目录里丢文件。
     /// </para>
     /// <para>
     /// 网络请求全部是异步的：切歌时取消上一个还在飞的请求，结果回来时再核对
@@ -40,6 +40,8 @@ namespace 播放器
         private const string OnlineLookupRelookupTag = "online-lookup-relookup";
 
         private const string OnlineLookupChooseTag = "online-lookup-choose";
+
+        private const string OnlineLookupUseLocalTag = "online-lookup-use-local";
 
         private const string OnlineLookupClearCacheTag = "online-lookup-clear-cache";
 
@@ -74,6 +76,7 @@ namespace 播放器
         private ToolStripMenuItem? _menuOnlineLookupLyrics;
         private ToolStripMenuItem? _menuOnlineLookupCover;
         private ToolStripMenuItem? _menuOnlineLookupChoose;
+        private ToolStripMenuItem? _menuOnlineLookupUseLocal;
         private ToolStripMenuItem? _menuOnlineLookupRelookup;
         private ToolStripMenuItem? _menuOnlineLookupClearCache;
 
@@ -82,6 +85,9 @@ namespace 播放器
 
         /// <summary>只读入口：候选手选项（给冒烟测试用）。</summary>
         internal ToolStripMenuItem? MenuOnlineLookupChoose => _menuOnlineLookupChoose;
+
+        /// <summary>只读入口：改回本地歌词（给冒烟测试用）。</summary>
+        internal ToolStripMenuItem? MenuOnlineLookupUseLocal => _menuOnlineLookupUseLocal;
 
         // =====================================================================
         // 菜单
@@ -115,6 +121,15 @@ namespace 播放器
             };
             _menuOnlineLookupChoose.Click += (s, e) => _ = ChooseOnlineCandidateAsync();
 
+            // 1.38.0：手选歌词会压过本地；这里给一条改回本地的路。
+            _menuOnlineLookupUseLocal = new ToolStripMenuItem("改回本地歌词")
+            {
+                Name = "menuOnlineLookupUseLocal",
+                Tag = OnlineLookupUseLocalTag,
+                ToolTipText = "取消这一首的手选歌词，重新使用本地 .lrc / 内嵌歌词；封面不动"
+            };
+            _menuOnlineLookupUseLocal.Click += (s, e) => UseLocalLyrics();
+
             // 1.20.0：磁盘缓存有了"旧"的可能（挑错了版本、服务端换了内容），得给一条重来的路
             _menuOnlineLookupRelookup = new ToolStripMenuItem("重新获取当前曲目（忽略缓存）")
             {
@@ -142,6 +157,7 @@ namespace 播放器
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupLyrics);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupCover);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupChoose);
+            _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupUseLocal);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupRelookup);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupClearCache);
             _menuOnlineLookup.DropDownItems.Add(new ToolStripSeparator());
@@ -188,6 +204,15 @@ namespace 播放器
             if (_menuOnlineLookupCover != null) _menuOnlineLookupCover.Enabled = canLookup;
             if (_menuOnlineLookupChoose != null) _menuOnlineLookupChoose.Enabled = canLookup;
             if (_menuOnlineLookupRelookup != null) _menuOnlineLookupRelookup.Enabled = canLookup;
+
+            if (_menuOnlineLookupUseLocal != null)
+            {
+                var hasManual = canLookup && _online.HasManualLyrics(_track.Path ?? string.Empty);
+                _menuOnlineLookupUseLocal.Enabled = hasManual;
+                _menuOnlineLookupUseLocal.Text = hasManual
+                    ? "改回本地歌词（当前用手选缓存）"
+                    : "改回本地歌词（当前没有手选）";
+            }
 
             if (_menuOnlineLookupClearCache != null)
             {
@@ -470,7 +495,7 @@ namespace 播放器
                 }
                 else
                 {
-                    _online.StoreLyrics(path, document);
+                    _online.StoreLyrics(path, document, manual: true);
                     ApplyOnlineLyrics(path, document, "在线歌词（手动选择）");
 
                     lyricsCount = CountLyricsLines(document);
@@ -521,7 +546,8 @@ namespace 播放器
             if (appliedLyrics && appliedCover)
             {
                 SetStatus($"已使用手选歌词（{lyricsCount} 行）和封面（{FormatSize(coverBytes)}）"
-                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty));
+                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty)
+                          + "；下次打开这首歌仍会使用这条，要改回本地用「改回本地歌词」");
             }
             else if (appliedLyrics)
             {
@@ -529,7 +555,8 @@ namespace 播放器
                           + (coverError == null
                               ? string.Empty
                               : (coverDownloadFailed ? "；封面下载失败：" : "；封面没有换：") + coverError)
-                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty));
+                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty)
+                          + "；下次打开这首歌仍会使用这条，要改回本地用「改回本地歌词」");
             }
             else if (appliedCover)
             {
@@ -545,6 +572,42 @@ namespace 播放器
 
             return appliedLyrics || appliedCover;
         }
+
+        /// <summary>
+        /// 「改回本地歌词」（1.38.0）：清掉这一首的手选标记，重新读本地 `.lrc` / 内嵌歌词。
+        /// <para>只清歌词，封面缓存不动；不联网。</para>
+        /// </summary>
+        internal bool UseLocalLyrics()
+        {
+            var path = _track.Path;
+
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                SetStatus("当前没有可查询的本地曲目");
+                return false;
+            }
+
+            if (!_online.HasManualLyrics(path))
+            {
+                SetStatus("当前这首歌没有手选歌词，本来用的就是本地歌词");
+                return false;
+            }
+
+            _online.ClearLyricsEntry(path);
+
+            var local = LyricsLoader.Load(path, _track.Tags);
+            ApplyMetadata(path, _track.Tags, local, allowOnlineLookup: false);
+            RefreshOnlineLookupMenu();
+
+            SetStatus(local.IsEmpty
+                ? "已取消手选歌词；本地没有歌词"
+                : $"已改回本地歌词（{local.Lines.Count} 行）");
+
+            return true;
+        }
+
+        /// <summary>给冒烟测试用：走真实的「改回本地」路径。</summary>
+        internal bool UseLocalLyricsForTest() => UseLocalLyrics();
 
         /// <summary>当前是否已经有封面（内嵌或同目录外挂）：手选窗口据此决定封面默认勾不勾。</summary>
         private bool HasCurrentCover(string path) =>

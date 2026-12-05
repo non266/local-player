@@ -203,6 +203,16 @@ namespace 播放器
         {
             _track.Apply(path, tags, lyrics);
 
+            // 1.38.0：手选歌词优先于本地 .lrc / 内嵌歌词；直到用户点「改回本地歌词」。
+            // pending 占位阶段不读缓存：那时标签都还没回来，别在宽限期里碰磁盘。
+            if (!pending && !string.IsNullOrEmpty(path) &&
+                _online.TryGetManualLyrics(path, out var manualLyrics) &&
+                manualLyrics != null)
+            {
+                _track.SetLyrics(manualLyrics);
+                lyrics = manualLyrics;
+            }
+
             // 换歌先把这个文件自己的歌词偏移接上：下面推给界面时才是对的那一份
             RestoreLyricsOffsetForCurrentMedia(path);
 

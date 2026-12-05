@@ -133,9 +133,17 @@ namespace 播放器.Core
         // =====================================================================
 
         /// <summary>读一条歌词缓存；文件坏了就删掉它并返回 <c>false</c>（由调用方重新联网）。</summary>
-        public bool TryReadLyrics(string path, out LyricsDocument? document)
+        public bool TryReadLyrics(string path, out LyricsDocument? document) =>
+            TryReadLyrics(path, out document, out _);
+
+        /// <summary>
+        /// 读一条歌词缓存，并告诉调用方它是不是**手选**的那一条（1.38.0）。
+        /// <para>老缓存没有 <c>manual</c> 字段，按 <c>false</c> 读；不迁移、不改版本号。</para>
+        /// </summary>
+        public bool TryReadLyrics(string path, out LyricsDocument? document, out bool manual)
         {
             document = null;
+            manual = false;
 
             lock (_sync)
             {
@@ -164,11 +172,12 @@ namespace 播放器.Core
                 }
 
                 document = parsed;
+                manual = entry.Manual;
                 return true;
             }
         }
 
-        public void WriteLyrics(string path, LyricsDocument document)
+        public void WriteLyrics(string path, LyricsDocument document, bool manual = false)
         {
             if (document == null || document.IsEmpty) return;
 
@@ -190,7 +199,8 @@ namespace 播放器.Core
                 Version = FormatVersion,
                 Kind = "lyrics",
                 Source = document.Source,
-                Text = text
+                Text = text,
+                Manual = manual
             });
         }
 
@@ -265,6 +275,12 @@ namespace 播放器.Core
                 DeleteFile(LyricsFile(path));
                 DeleteFile(CoverFile(path));
             }
+        }
+
+        /// <summary>只清这一首的歌词（封面那份不动，1.38.0 的「改回本地」用它）。</summary>
+        public void ClearLyricsEntry(string path)
+        {
+            lock (_sync) DeleteFile(LyricsFile(path));
         }
 
         /// <summary>只清歌词（封面那份不动）。</summary>
@@ -455,6 +471,9 @@ namespace 播放器.Core
             [JsonPropertyName("source")] public string? Source { get; set; }
 
             [JsonPropertyName("text")] public string? Text { get; set; }
+
+            /// <summary>1.38.0：这一条是用户手选的歌词，下次加载要压过本地歌词。</summary>
+            [JsonPropertyName("manual")] public bool Manual { get; set; }
 
             [JsonPropertyName("mime")] public string? Mime { get; set; }
 

@@ -343,6 +343,17 @@ Assert-Contains "docs\参考手册.md" $reference "session-draft.json" "参考�
 Assert-Contains "docs\参考手册.md" $reference "不自动播放" "参考手册要写恢复 / 载入不自动播放"
 Assert-Contains "CHANGELOG.md" $changelog "播放列表会话保护" "CHANGELOG 要写会话保护"
 
+# 1.38.0：歌单覆盖保存可回退 + 手选歌词缓存锁定。
+Assert-Contains "README.md" $readme "歌单历史（1.38.0）" "README 要写歌单历史"
+Assert-Contains "README.md" $readme "手选歌词优先于本地" "README 要写手选歌词的新优先级"
+Assert-Contains "docs\介绍.md" $intro "歌单历史（1.38.0）" "介绍要写歌单历史"
+Assert-Contains "docs\介绍.md" $intro "手选歌词优先于本地" "介绍要写手选歌词的新优先级"
+Assert-Contains "docs\参考手册.md" $reference "歌单历史（1.38.0）" "参考手册要写歌单历史"
+Assert-Contains "docs\参考手册.md" $reference "20 版 / 90 天" "参考手册要写历史保留策略"
+Assert-Contains "docs\参考手册.md" $reference "手选歌词优先于本地（1.38.0）" "参考手册要写手选歌词优先"
+Assert-Contains "CHANGELOG.md" $changelog "歌单覆盖保存可回退" "CHANGELOG 要写歌单历史"
+Assert-Absent "docs\参考手册.md" $reference "本地 `.lrc` / 内嵌歌词仍优先" "1.38.0 起手选歌词优先，旧的绝对口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

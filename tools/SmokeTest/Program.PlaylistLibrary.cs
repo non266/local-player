@@ -36,6 +36,9 @@ namespace SmokeTest
                 if (!CheckPlaylistLibraryFiles(root, media)) return false;
                 if (!CheckPlaylistLibraryInMainForm(media)) return false;
 
+                // 1.38.0：覆盖保存前的历史版本 / 恢复 / 20 版 90 天 / 写不进去就拒绝覆盖。
+                if (!CheckPlaylistHistory(media)) return false;
+
                 // 1.37.0：会话快照 / 关闭询问 / 草稿恢复。
                 if (!CheckSessionSnapshotsCore()) return false;
                 if (!CheckSessionDraftWriter()) return false;
@@ -71,6 +74,7 @@ namespace SmokeTest
                     + "多选整批拖动按块落盘（块内顺序不变、块内落点不动、名字失效时整批失败）、"
                     + "删除可撤销（按原字节恢复、同名不覆盖、当前关联接回）、"
                     + "回收站落盘（30 天 / 100 条、重启后仍能恢复、写不进回收站就拒绝删除）、"
+                    + "覆盖保存前的历史版（原始字节 / 20 版 90 天 / 恢复前先留当前版 / 写不进去就拒绝覆盖）、"
                     + "关闭前询问（保存 / 不保存 / 取消）、"
                     + "会话草稿异常恢复与「载入上次退出时的列表」");
             return true;

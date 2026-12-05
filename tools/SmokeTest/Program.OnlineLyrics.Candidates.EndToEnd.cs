@@ -120,6 +120,13 @@ namespace SmokeTest
                     return false;
                 }
 
+                if (!OnlineCacheOf(form).TryReadLyrics(media, out var cachedSecond, out var manualFlag) ||
+                    cachedSecond == null || !manualFlag)
+                {
+                    Log(16, "在线候选：手选歌词的 manual 标记没有写进 online-cache");
+                    return false;
+                }
+
                 if (!OnlineCacheOf(form).TryReadCover(media, out var cachedCover, out _) ||
                     cachedCover == null || !LrcApi.LooksLikeImage(cachedCover))
                 {
@@ -240,7 +247,9 @@ namespace SmokeTest
 
                 server.ServeCoverImage = true;
 
-                // 本地歌词仍然优先：手选只覆盖在线结果，不把本地 .lrc / 内嵌歌词顶掉
+                // 1.38.0：手选歌词反过来压过本地；但必须能一键改回本地。
+                var localFile = Path.ChangeExtension(media, ".lrc");
+                File.WriteAllText(localFile, "[00:00.00]本地第一句");
                 var local = LyricsDocument.Parse("[00:00.00]本地第一句", "本地歌词");
 
                 settings.OnlineLookup = true;
@@ -253,11 +262,65 @@ namespace SmokeTest
 
                 PumpMessages(250);
 
+                var manualWins = SessionOf(form).Lyrics;
+
+                if (manualWins.Lines.Count == 0 || manualWins.Lines[0].Text != "在线第一句")
+                {
+                    Log(16, "在线候选：本地歌词压过了手选缓存（1.38.0 应优先手选）");
+                    return false;
+                }
+
+                var useLocal = form.MenuOnlineLookupUseLocal;
+
+                if (useLocal == null || !useLocal.Enabled ||
+                    !useLocal.Text.Contains("手选", StringComparison.Ordinal))
+                {
+                    Log(16, "在线候选：有手选缓存时「改回本地歌词」没有出现 / 不可用");
+                    return false;
+                }
+
+                if (!form.UseLocalLyricsForTest())
+                {
+                    Log(16, "在线候选：点「改回本地歌词」没有走通（状态栏：「" + form.StatusText + "」）");
+                    return false;
+                }
+
+                PumpMessages(250);
+
                 var localLyrics = SessionOf(form).Lyrics;
 
                 if (localLyrics.Lines.Count == 0 || localLyrics.Lines[0].Text != "本地第一句")
                 {
-                    Log(16, "在线候选：本地歌词没有优先（手选被当成了永久覆盖本地）");
+                    Log(16, "在线候选：改回本地之后显示的不是本地歌词");
+                    return false;
+                }
+
+                if (useLocal.Enabled)
+                {
+                    Log(16, "在线候选：改回本地之后菜单还写着有手选缓存");
+                    return false;
+                }
+
+                if (OnlineCacheOf(form).TryReadLyrics(media, out _))
+                {
+                    Log(16, "在线候选：改回本地之后手选歌词还留在 online-cache");
+                    return false;
+                }
+
+                // 再加载一次仍然是本地；不能一刷新又把刚才清掉的手选捡回来。
+                form.ApplyMetadata(media, new MediaTags
+                {
+                    Title = "测试歌曲",
+                    Artist = "测试歌手",
+                    Album = "测试专辑"
+                }, local);
+
+                PumpMessages(200);
+
+                if (SessionOf(form).Lyrics.Lines.Count == 0 ||
+                    SessionOf(form).Lyrics.Lines[0].Text != "本地第一句")
+                {
+                    Log(16, "在线候选：改回本地之后再加载又不是本地歌词了");
                     return false;
                 }
 

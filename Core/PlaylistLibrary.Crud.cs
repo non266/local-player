@@ -67,9 +67,10 @@ namespace 播放器.Core
 
             var path = PathFor(clean);
 
-            // PlaylistFile.Save 走的是"临时文件 + 改名覆盖"（SafeFile），
-            // 所以覆盖已有歌单时不会出现半截文件。
-            PlaylistFile.Save(path, items);
+            // 1.38.0：覆盖已有歌单前先留一版。留版失败会抛错，宁可这次保存失败，
+            // 也不能把用户原来的歌单换成一份找不回来的内容。
+            // PlaylistFile.Save 本身仍是"临时文件 + 改名覆盖"，不会出现半截文件。
+            WritePlaylistFile(path, items);
 
             CountCache.Remove(path);
             Invalidate();
@@ -82,6 +83,22 @@ namespace 播放器.Core
                 info.Exists ? info.LastWriteTimeUtc : DateTime.UtcNow,
                 items.Count,
                 info.Exists ? info.Length : 0);
+        }
+
+        /// <summary>
+        /// 写歌单文件的唯一出口：覆盖已有文件前留历史版，新文件则从空白历史开始。
+        /// <para>
+        /// <b>留版失败必须抛出去</b>：调用方会因此取消保存；原文件一个字节都没动。
+        /// </para>
+        /// </summary>
+        private static void WritePlaylistFile(string path, IReadOnlyList<PlaylistItem> items)
+        {
+            if (File.Exists(path))
+                PlaylistVersionStore.CaptureBeforeOverwrite(path);
+            else
+                PlaylistVersionStore.Reset(Path.GetFileNameWithoutExtension(path));
+
+            PlaylistFile.Save(path, items);
         }
 
         /// <summary>
@@ -205,6 +222,11 @@ namespace 播放器.Core
             CountCache.Remove(path);
             Invalidate();
 
+            // 1.38.0：历史目录跟着歌单走；搬失败只记日志，不阻止改名。
+            PlaylistVersionStore.Rename(
+                Path.GetFileNameWithoutExtension(path),
+                Path.GetFileNameWithoutExtension(destination));
+
             // 改过名的这一份还留在它原来的位置上（顺序文件里跟着换名字）
             ReplaceOrderName(Path.GetFileNameWithoutExtension(path), Path.GetFileNameWithoutExtension(destination));
 
@@ -291,7 +313,8 @@ namespace 播放器.Core
 
             try
             {
-                PlaylistFile.Save(destination, entries.Select(path => new PlaylistItem(path)).ToList());
+                // 覆盖已有歌单时也走同一条留版路径；新名字则清掉同名旧谱系。
+                WritePlaylistFile(destination, entries.Select(path => new PlaylistItem(path)).ToList());
             }
             catch (Exception ex)
             {

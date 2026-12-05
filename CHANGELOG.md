@@ -79,6 +79,13 @@
   各出现过一次 `No such file or directory` 的启动失败，立刻重跑均未复现（与 1.33～1.36 的
   同类 stderr 噪音现象一致，记录在此，不假装从未发生）。
 - 实现验收 `release-check` **379 秒全绿**（冒烟 **371.794 秒**，35 / 40；15 条有效变异全红）。
+- 标签 `v1.38.0`（tag 对象 `c14a5cd0257e38d4e41b9e37467567c42fce873f`）→ 提交
+  `48d175eb733c05f9b02c49c51c5b05cb9026ad21`（实现提交 `edb864f`）。
+- Release <https://github.com/non266/local-player/releases/tag/v1.38.0> id `470335928`，
+  **Latest**、非 draft / 非 prerelease，2 个资产；`published_at` `2026-12-05T13:16:43Z`，
+  标题「1.38.0：歌单覆盖保存可回退 + 手选歌词缓存锁定」。
+- 服务端 `digest` 与本地一致；匿名 `Range` 两个都是 **206**（2048 B），
+  `Content-Range` 总大小 62,257,624 / 100,185,724；首 2048 字节与本地一致。
 
 ## [1.37.0] - 2026-12-02
 

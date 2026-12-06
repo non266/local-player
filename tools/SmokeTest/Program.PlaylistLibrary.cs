@@ -34,6 +34,7 @@ namespace SmokeTest
                 if (!CheckPlaylistLibraryRules()) return false;
                 if (!CheckPlaylistLibraryState()) return false;
                 if (!CheckPlaylistLibraryFiles(root, media)) return false;
+                if (!CheckPlaylistLibraryViewCore()) return false;
                 if (!CheckPlaylistLibraryInMainForm(media)) return false;
 
                 // 1.38.0：覆盖保存前的历史版本 / 恢复 / 20 版 90 天 / 写不进去就拒绝覆盖。
@@ -46,6 +47,7 @@ namespace SmokeTest
                 if (!CheckSessionMainForm(media)) return false;
 
                 if (!CheckPlaylistLibraryDialog()) return false;
+                if (!CheckPlaylistLibraryViewDialog()) return false;
 
                 // 1.34.0：歌单库删除撤销（Core / 窗口 / 主窗体）
                 if (!CheckPlaylistDeleteUndo(media)) return false;
@@ -75,6 +77,7 @@ namespace SmokeTest
                     + "删除可撤销（按原字节恢复、同名不覆盖、当前关联接回）、"
                     + "回收站落盘（30 天 / 100 条、重启后仍能恢复、写不进回收站就拒绝删除）、"
                     + "覆盖保存前的历史版（原始字节 / 20 版 90 天 / 恢复前先留当前版 / 写不进去就拒绝覆盖）、"
+                    + "搜索 / 排序 / 大小列 / 最近使用（搜索不落盘、排序保留、过滤或排序时禁止拖动）、"
                     + "关闭前询问（保存 / 不保存 / 取消）、"
                     + "会话草稿异常恢复与「载入上次退出时的列表」");
             return true;

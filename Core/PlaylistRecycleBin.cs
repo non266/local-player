@@ -220,6 +220,9 @@ namespace 播放器.Core
 
             PlaylistLibrary.Invalidate();
 
+            // 1.39.0：删掉的歌单不再算“最近使用”。
+            PlaylistUsage.Remove(Path.GetFileNameWithoutExtension(source));
+
             deleted = new DeletedPlaylist(
                 id,
                 Path.GetFileNameWithoutExtension(source),

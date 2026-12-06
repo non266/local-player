@@ -11,11 +11,11 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 60,918 行 / **230 个文件** |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 61,720 行 / **232 个文件** |
 | `Core/` | 21,538 行 / 103 个文件 |
 | `Ui/` | 21,758 行 / 79 个文件 |
 | `MainForm*` 这一族 partial | 17,541 行 / **47 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 38,764 行 / 110 个文件 |
+| `tools/SmokeTest/` | 39,511 行 / 112 个文件 |
 
 > 数字最后一次量是在 **2026-12-05（1.38.0：歌单历史 + 手选歌词锁定）**。
 > 1.38.0 新增 `Core/PlaylistVersionStore` / `Ui/PlaylistHistoryDialog` /
@@ -2337,3 +2337,30 @@ ThumbnailQueue（专用线程）
 - **测试**：并入第 16 / 17 项（仍 35 / 40）：历史原始字节 / 20 版 90 天 / 恢复前留档 /
   历史写不进去拒绝覆盖 / 改名与同名重置；`manual` 往返 / 旧 JSON 兼容 / 自动缓存不标手选 /
   手选压过本地 / 改回本地。新增 2 个冒烟分部文件。
+
+## 58. 手选封面锁定与歌单库视图（1.39.0）
+
+- **手选封面的缺口**：1.38 只给歌词加了 `manual`；封面仍只在 `!tags.HasCoverArt` 时才用缓存，
+  所以用户手选封面后，下次加载只要本地有内嵌 / 外挂封面就又被压回去。
+- **缓存**：复用 `OnlineCache.CacheEntry.Manual`，封面 JSON 增加可选 `manual`，`v` 仍为 1。
+  `TryReadCover` 多一个 `out bool manual`；`WriteCover(..., bool manual)`；新增 `ClearCoverEntry`。
+  `OnlineLyricsService` 增加 `_manualCovers` 与 `TryGetManualCover` / `HasManualCover` /
+  `ClearCoverEntry`；内存缓存满时连标记一起清，避免“有标记没图”。
+- **优先级**：`MainForm.ApplyMetadata` 在非 pending 阶段先查手选封面，命中就把 `data` / `mime`
+  写进本次 `tags`（`_track.Apply` 存的是同一个对象），再走手选歌词。系统媒体控件、侧栏、
+  音频卡片、迷你卡片都读这份 effective tags；文件浏览器缩略图仍走本地封面，不受影响。
+  手选封面存在时 `tags.HasCoverArt` 为真，`QueueOnlineLookup` 不再为封面联网。
+- **改回**：`MainForm.UseLocalCover` 清封面缓存与标记，`TagReader.Read` 重读本地标签，
+  `ApplyMetadata(..., allowOnlineLookup:false)`；只动封面，歌词与手选歌词标记不变。
+- **歌单库视图**：`Core/PlaylistLibraryView` 是纯过滤 / 排序（不碰磁盘、不碰控件），
+  `Filter` 空格多关键字取与、不区分大小写；`Sort` 覆盖自定义 / 名称双向 / 曲目数 /
+  最后修改 / 最近使用 / 大小，未知曲目数永远最后，同值按自然名称稳定。
+  `Ui/PlaylistLibraryDialog` 只负责下拉、搜索框、行与选中；搜索 / 排序时 `CanReorder == false`。
+- **最近使用**：`Core/PlaylistUsage` 写 `数据目录\歌单库最近使用.json`（`v` / `sort` /
+  `lastUsedUtc`，最多 500 条，原子写，坏文件按空记录）。`PlaylistLibrary` 在成功
+  `Load` / `Save` / `Rename` / `Delete` 时维护它；它不参与设置方案、不是设置字段。
+  排序方式随文件保留，搜索词只在窗口内。
+- **测试**：并入第 16 / 17 项（仍 35 / 40）：封面 `manual` 往返 / 旧 JSON 兼容 / 手选压过内嵌 /
+  改回本地且不碰歌词 / 手选存在时不联网；过滤与自然排序 / 未知曲目数最后 / 大小与修改时间 /
+  最近使用回退 / 500 条上限 / 坏文件；窗口搜索、排序、拖动守卫、目标揭示与跨窗口排序保留。
+  新增 2 个冒烟分部文件。

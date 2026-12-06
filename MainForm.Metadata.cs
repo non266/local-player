@@ -203,6 +203,17 @@ namespace 播放器
         {
             _track.Apply(path, tags, lyrics);
 
+            // 1.39.0：手选封面优先于本地内嵌 / 外挂封面；直到用户点「改回本地封面」。
+            // pending 占位阶段同样不读缓存：宽限期内别碰磁盘。
+            if (!pending && !string.IsNullOrEmpty(path) &&
+                _online.TryGetManualCover(path, out var manualCover, out var manualCoverMime) &&
+                manualCover is { Length: > 0 })
+            {
+                tags.CoverArt = manualCover;
+                tags.CoverMimeType = manualCoverMime;
+                _track.ApplyCover(manualCover, manualCoverMime);
+            }
+
             // 1.38.0：手选歌词优先于本地 .lrc / 内嵌歌词；直到用户点「改回本地歌词」。
             // pending 占位阶段不读缓存：那时标签都还没回来，别在宽限期里碰磁盘。
             if (!pending && !string.IsNullOrEmpty(path) &&
@@ -386,6 +397,7 @@ namespace 播放器
 
             Add("封面", tags is { HasCoverArt: true }
                 ? $"{tags.CoverArt!.Length / 1024} KB · {ShortMime(tags.CoverMimeType)}"
+                  + (path != null && _online.HasManualCover(path) ? " · 手动选择" : string.Empty)
                 : null);
 
             if (path == null) return rows;

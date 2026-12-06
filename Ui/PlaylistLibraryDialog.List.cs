@@ -16,10 +16,57 @@ namespace 播放器.Ui
 
         private void Reload(string? selectName = null)
         {
-            _playlists = PlaylistLibrary.List().ToList();
+            _allPlaylists = PlaylistLibrary.List().ToList();
+            _note = null;
 
-            var previous = selectName ?? SelectedPlaylist()?.Name ?? _result.CurrentName;
+            ApplyView(selectName, revealTarget: true);
+        }
 
+        /// <summary>
+        /// 按当前搜索词与排序重建行；<b>不重新读盘</b>（打字时每次读盘太贵）。
+        /// <para>
+        /// <paramref name="selectName"/> 是新建 / 导入 / 改名 / 撤销删除的目标；它可能被当前
+        /// 搜索或排序藏起来，这时清掉搜索并回到自定义顺序再选一次，避免“操作成功但看不见”。
+        /// </para>
+        /// </summary>
+        private void ApplyView(string? selectName = null, bool revealTarget = false)
+        {
+            var wanted = new List<string>();
+
+            if (!string.IsNullOrEmpty(selectName))
+            {
+                wanted.Add(selectName!);
+            }
+            else
+            {
+                wanted.AddRange(SelectedPlaylists().Select(playlist => playlist.Name));
+
+                if (wanted.Count == 0 && !string.IsNullOrEmpty(_result.CurrentName))
+                    wanted.Add(_result.CurrentName!);
+            }
+
+            var view = PlaylistLibraryView
+                .Apply(_allPlaylists, _searchBox.Text, _sort, PlaylistUsage.LastUsedUtc)
+                .ToList();
+
+            if (revealTarget && !string.IsNullOrEmpty(selectName) &&
+                !view.Any(playlist => SameName(playlist.Name, selectName)))
+            {
+                ResetView();
+                view = PlaylistLibraryView
+                    .Apply(_allPlaylists, _searchBox.Text, _sort, PlaylistUsage.LastUsedUtc)
+                    .ToList();
+            }
+
+            _playlists = view;
+            FillRows();
+            SelectRows(wanted);
+
+            OnSelectionChanged();
+        }
+
+        private void FillRows()
+        {
             _list.BeginUpdate();
 
             try
@@ -40,6 +87,7 @@ namespace 播放器.Ui
 
                     row.SubItems.Add(playlist.TrackCount < 0 ? "?" : playlist.TrackCount.ToString());
                     row.SubItems.Add(playlist.ModifiedLocal.ToString("yyyy-MM-dd HH:mm"));
+                    row.SubItems.Add(FormatSize(playlist.Size));
 
                     _list.Items.Add(row);
                 }
@@ -48,28 +96,95 @@ namespace 播放器.Ui
             {
                 _list.EndUpdate();
             }
+        }
 
-            _note = null;
+        /// <summary>
+        /// 按名字重新选中；一份都没找到时选第一行（和旧行为一致）。
+        /// <para>过滤后原来的选中项可能已经不可见，这时不能强行把它算成“还选着”。</para>
+        /// </summary>
+        private void SelectRows(IReadOnlyList<string> names)
+        {
+            _list.SelectedItems.Clear();
 
-            var wanted = -1;
+            ListViewItem? first = null;
+            ListViewItem? last = null;
 
-            if (previous != null)
+            foreach (ListViewItem row in _list.Items)
             {
-                for (var i = 0; i < _playlists.Count; i++)
-                {
-                    if (!string.Equals(_playlists[i].Name, previous, StringComparison.CurrentCultureIgnoreCase))
-                        continue;
+                if (row.Tag is not SavedPlaylist playlist) continue;
 
-                    wanted = i;
-                    break;
-                }
+                first ??= row;
+
+                if (!names.Any(name => SameName(name, playlist.Name))) continue;
+
+                row.Selected = true;
+                last = row;
             }
 
-            if (wanted < 0 && _list.Items.Count > 0) wanted = 0;
+            if (last == null && first != null) first.Selected = true;
 
-            if (wanted >= 0) _list.Items[wanted].Selected = true;
+            (last ?? first)?.EnsureVisible();
+        }
 
-            OnSelectionChanged();
+        private static bool SameName(string? left, string? right) =>
+            string.Equals(left, right, StringComparison.CurrentCultureIgnoreCase);
+
+        /// <summary>回到“自定义顺序 + 空搜索”，并同步下拉与落盘偏好。</summary>
+        private void ResetView()
+        {
+            _applyingView = true;
+
+            try
+            {
+                _searchBox.Clear();
+                _sort = PlaylistSort.Custom;
+                _sortBox.SelectedIndex = _sortValues.IndexOf(PlaylistSort.Custom);
+            }
+            finally
+            {
+                _applyingView = false;
+            }
+
+            PlaylistUsage.SetSort(PlaylistSort.Custom);
+        }
+
+        private bool CanReorder =>
+            _sort == PlaylistSort.Custom && string.IsNullOrWhiteSpace(_searchBox.Text);
+
+        /// <summary>测试入口：搜索 / 排序时不能拖动。</summary>
+        internal bool CanReorderForTest => CanReorder;
+
+        /// <summary>测试入口：当前可见行（按显示顺序）。</summary>
+        internal IReadOnlyList<string> VisibleNamesForTest =>
+            _list.Items.Cast<ListViewItem>()
+                .Select(row => row.SubItems[0].Text.Replace("● ", string.Empty))
+                .ToList();
+
+        /// <summary>测试入口：直接摆搜索词（走真实 TextChanged）。</summary>
+        internal void SearchForTest(string text) => _searchBox.Text = text;
+
+        /// <summary>测试入口：直接摆排序（走真实下拉事件）。</summary>
+        internal void SortForTest(PlaylistSort sort)
+        {
+            var index = _sortValues.IndexOf(sort);
+            if (index >= 0) _sortBox.SelectedIndex = index;
+        }
+
+        /// <summary>测试入口：清空搜索并回自定义顺序。</summary>
+        internal void ResetViewForTest() => ResetView();
+
+        /// <summary>测试入口：当前排序方式。</summary>
+        internal PlaylistSort CurrentSortForTest => _sort;
+
+        /// <summary>测试入口：按目标名字重载（走真实的“目标被过滤掉就清视图”路径）。</summary>
+        internal void ReloadForTest(string? selectName = null) => Reload(selectName);
+
+        private static string FormatSize(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            if (bytes < 1024L * 1024) return $"{bytes / 1024.0:0.#} KB";
+            if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):0.#} MB";
+            return $"{bytes / (1024.0 * 1024 * 1024):0.#} GB";
         }
 
         private SavedPlaylist? SelectedPlaylist() =>
@@ -163,15 +278,29 @@ namespace 播放器.Ui
 
             if (selected == null)
             {
-                _detail.Text = _playlists.Count == 0
-                    ? "歌单库里还没有歌单。先回主窗口保存一个，或者把 m3u 文件拖进来。"
-                    : "歌单文件夹：" + PlaylistLibrary.Directory;
+                if (_allPlaylists.Count == 0)
+                {
+                    _detail.Text = "歌单库里还没有歌单。先回主窗口保存一个，或者把 m3u 文件拖进来。";
+                    return;
+                }
+
+                var noMatch = string.IsNullOrWhiteSpace(_searchBox.Text)
+                    ? string.Empty
+                    : " · 没有匹配的歌单";
+
+                _detail.Text = $"显示 {_playlists.Count} / 共 {_allPlaylists.Count}{noMatch}"
+                               + (CanReorder ? string.Empty : " · 搜索或非自定义排序时不能拖动")
+                               + " · 歌单文件夹：" + PlaylistLibrary.Directory;
                 return;
             }
 
             var count = selected.TrackCount < 0 ? "读不出条目数" : $"{selected.TrackCount} 项";
+            var used = PlaylistUsage.LastUsedUtc(selected.Name);
 
-            _detail.Text = $"{selected.Name} · {count} · {selected.FilePath}"
+            _detail.Text = $"{selected.Name} · {count} · {selected.ModifiedLocal:yyyy-MM-dd HH:mm}"
+                           + $" · {FormatSize(selected.Size)}"
+                           + (used == null ? string.Empty : $" · 最近使用 {used.Value.ToLocalTime():yyyy-MM-dd HH:mm}")
+                           + $" · {selected.FilePath}"
                            + (IsCurrent(selected.Name) ? "　（当前列表对应的歌单）" : string.Empty);
         }
     }

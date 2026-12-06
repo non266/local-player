@@ -99,6 +99,9 @@ namespace 播放器.Core
                 PlaylistVersionStore.Reset(Path.GetFileNameWithoutExtension(path));
 
             PlaylistFile.Save(path, items);
+
+            // 1.39.0：成功保存也算“用过”，歌单窗口的「最近使用」排序据此排。
+            PlaylistUsage.Touch(Path.GetFileNameWithoutExtension(path));
         }
 
         /// <summary>
@@ -137,6 +140,8 @@ namespace 播放器.Core
 
             if (result.Total == 0)
                 result.Error = $"歌单「{Path.GetFileNameWithoutExtension(path)}」是空的。";
+            else if (result.Tracks.Count > 0)
+                PlaylistUsage.Touch(Path.GetFileNameWithoutExtension(path));
 
             return result;
         }
@@ -224,6 +229,11 @@ namespace 播放器.Core
 
             // 1.38.0：历史目录跟着歌单走；搬失败只记日志，不阻止改名。
             PlaylistVersionStore.Rename(
+                Path.GetFileNameWithoutExtension(path),
+                Path.GetFileNameWithoutExtension(destination));
+
+            // 1.39.0：最近使用记录也跟着名字走。
+            PlaylistUsage.Rename(
                 Path.GetFileNameWithoutExtension(path),
                 Path.GetFileNameWithoutExtension(destination));
 

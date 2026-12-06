@@ -43,6 +43,8 @@ namespace 播放器
 
         private const string OnlineLookupUseLocalTag = "online-lookup-use-local";
 
+        private const string OnlineLookupUseLocalCoverTag = "online-lookup-use-local-cover";
+
         private const string OnlineLookupClearCacheTag = "online-lookup-clear-cache";
 
         /// <summary>
@@ -77,6 +79,7 @@ namespace 播放器
         private ToolStripMenuItem? _menuOnlineLookupCover;
         private ToolStripMenuItem? _menuOnlineLookupChoose;
         private ToolStripMenuItem? _menuOnlineLookupUseLocal;
+        private ToolStripMenuItem? _menuOnlineLookupUseLocalCover;
         private ToolStripMenuItem? _menuOnlineLookupRelookup;
         private ToolStripMenuItem? _menuOnlineLookupClearCache;
 
@@ -88,6 +91,9 @@ namespace 播放器
 
         /// <summary>只读入口：改回本地歌词（给冒烟测试用）。</summary>
         internal ToolStripMenuItem? MenuOnlineLookupUseLocal => _menuOnlineLookupUseLocal;
+
+        /// <summary>只读入口：改回本地封面（给冒烟测试用）。</summary>
+        internal ToolStripMenuItem? MenuOnlineLookupUseLocalCover => _menuOnlineLookupUseLocalCover;
 
         // =====================================================================
         // 菜单
@@ -130,6 +136,15 @@ namespace 播放器
             };
             _menuOnlineLookupUseLocal.Click += (s, e) => UseLocalLyrics();
 
+            // 1.39.0：手选封面也会压过本地；这里给一条改回本地的路。
+            _menuOnlineLookupUseLocalCover = new ToolStripMenuItem("改回本地封面")
+            {
+                Name = "menuOnlineLookupUseLocalCover",
+                Tag = OnlineLookupUseLocalCoverTag,
+                ToolTipText = "取消这一首的手选封面，重新使用本地内嵌 / 外挂封面；歌词不动"
+            };
+            _menuOnlineLookupUseLocalCover.Click += (s, e) => UseLocalCover();
+
             // 1.20.0：磁盘缓存有了"旧"的可能（挑错了版本、服务端换了内容），得给一条重来的路
             _menuOnlineLookupRelookup = new ToolStripMenuItem("重新获取当前曲目（忽略缓存）")
             {
@@ -158,6 +173,7 @@ namespace 播放器
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupCover);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupChoose);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupUseLocal);
+            _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupUseLocalCover);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupRelookup);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupClearCache);
             _menuOnlineLookup.DropDownItems.Add(new ToolStripSeparator());
@@ -212,6 +228,15 @@ namespace 播放器
                 _menuOnlineLookupUseLocal.Text = hasManual
                     ? "改回本地歌词（当前用手选缓存）"
                     : "改回本地歌词（当前没有手选）";
+            }
+
+            if (_menuOnlineLookupUseLocalCover != null)
+            {
+                var hasManualCover = canLookup && _online.HasManualCover(_track.Path ?? string.Empty);
+                _menuOnlineLookupUseLocalCover.Enabled = hasManualCover;
+                _menuOnlineLookupUseLocalCover.Text = hasManualCover
+                    ? "改回本地封面（当前用手选缓存）"
+                    : "改回本地封面（当前没有手选）";
             }
 
             if (_menuOnlineLookupClearCache != null)
@@ -528,7 +553,7 @@ namespace 播放器
                         coverBytes = image.Value.Length;
                         coverTooLarge = coverBytes > OnlineCache.MaximumCoverBytes;
 
-                        _online.StoreCover(path, image.Value, LrcApi.ImageMimeType(image.Value));
+                        _online.StoreCover(path, image.Value, LrcApi.ImageMimeType(image.Value), manual: true);
                         ApplyOnlineCover(path, image.Value, LrcApi.ImageMimeType(image.Value),
                             "在线封面（手动选择）");
                         appliedCover = true;
@@ -547,7 +572,7 @@ namespace 播放器
             {
                 SetStatus($"已使用手选歌词（{lyricsCount} 行）和封面（{FormatSize(coverBytes)}）"
                           + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty)
-                          + "；下次打开这首歌仍会使用这条，要改回本地用「改回本地歌词」");
+                          + "；下次打开这首歌仍会使用这两条，要改回本地用「改回本地歌词」/「改回本地封面」");
             }
             else if (appliedLyrics)
             {
@@ -562,7 +587,8 @@ namespace 播放器
             {
                 SetStatus($"已使用手选封面（{FormatSize(coverBytes)}）"
                           + (lyricsError == null ? string.Empty : "；歌词没有换：" + lyricsError)
-                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty));
+                          + (coverTooLarge ? "；封面超过 4 MB，没有写入磁盘缓存" : string.Empty)
+                          + "；下次打开这首歌仍会使用这条，要改回本地用「改回本地封面」");
             }
             else
             {
@@ -608,6 +634,42 @@ namespace 播放器
 
         /// <summary>给冒烟测试用：走真实的「改回本地」路径。</summary>
         internal bool UseLocalLyricsForTest() => UseLocalLyrics();
+
+        /// <summary>
+        /// 「改回本地封面」（1.39.0）：清掉这一首的手选封面，重新读本地内嵌 / 外挂封面。
+        /// <para>只清封面，歌词与手选歌词标记不动；不联网。</para>
+        /// </summary>
+        internal bool UseLocalCover()
+        {
+            var path = _track.Path;
+
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                SetStatus("当前没有可查询的本地曲目");
+                return false;
+            }
+
+            if (!_online.HasManualCover(path))
+            {
+                SetStatus("当前这首歌没有手选封面，本来用的就是本地封面");
+                return false;
+            }
+
+            _online.ClearCoverEntry(path);
+
+            var tags = TagReader.Read(path);
+            ApplyMetadata(path, tags, _track.Lyrics, allowOnlineLookup: false);
+            RefreshOnlineLookupMenu();
+
+            SetStatus(tags.HasCoverArt
+                ? "已改回本地封面"
+                : "已取消手选封面；本地没有封面，显示类型图标");
+
+            return true;
+        }
+
+        /// <summary>给冒烟测试用：走真实的「改回本地封面」路径。</summary>
+        internal bool UseLocalCoverForTest() => UseLocalCover();
 
         /// <summary>当前是否已经有封面（内嵌或同目录外挂）：手选窗口据此决定封面默认勾不勾。</summary>
         private bool HasCurrentCover(string path) =>

@@ -22,8 +22,10 @@ namespace SmokeTest
             if (!CheckLrcApiPureFunctions()) return false;
             if (!CheckOnlineServicePure()) return false;
             if (!CheckManualLyricsCacheCore()) return false;
+            if (!CheckManualCoverCacheCore()) return false;
             if (!CheckOnlineLookupEndToEnd()) return false;
             if (!CheckOnlineCandidateSelection()) return false;
+            if (!CheckManualCoverEndToEnd()) return false;
 
             var real = Environment.GetEnvironmentVariable("播放器_TEST_LRCAPI");
 

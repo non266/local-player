@@ -208,10 +208,18 @@ namespace 播放器.Core
         // 封面
         // =====================================================================
 
-        public bool TryReadCover(string path, out byte[]? data, out string? mime)
+        public bool TryReadCover(string path, out byte[]? data, out string? mime) =>
+            TryReadCover(path, out data, out mime, out _);
+
+        /// <summary>
+        /// 读一条封面缓存，并告诉调用方它是不是**手选**的那一张（1.39.0）。
+        /// <para>老缓存没有 <c>manual</c> 字段，按 <c>false</c> 读；不迁移、不改版本号。</para>
+        /// </summary>
+        public bool TryReadCover(string path, out byte[]? data, out string? mime, out bool manual)
         {
             data = null;
             mime = null;
+            manual = false;
 
             lock (_sync)
             {
@@ -240,11 +248,12 @@ namespace 播放器.Core
 
                 data = bytes;
                 mime = string.IsNullOrWhiteSpace(entry.Mime) ? LrcApi.ImageMimeType(bytes) : entry.Mime;
+                manual = entry.Manual;
                 return true;
             }
         }
 
-        public void WriteCover(string path, byte[] data, string mime)
+        public void WriteCover(string path, byte[] data, string mime, bool manual = false)
         {
             if (data is not { Length: > 0 }) return;
 
@@ -259,7 +268,8 @@ namespace 播放器.Core
                 Version = FormatVersion,
                 Kind = "cover",
                 Mime = string.IsNullOrWhiteSpace(mime) ? LrcApi.ImageMimeType(data) : mime,
-                Data = Convert.ToBase64String(data)
+                Data = Convert.ToBase64String(data),
+                Manual = manual
             });
         }
 
@@ -281,6 +291,12 @@ namespace 播放器.Core
         public void ClearLyricsEntry(string path)
         {
             lock (_sync) DeleteFile(LyricsFile(path));
+        }
+
+        /// <summary>只清这一首的封面（歌词那份不动，1.39.0 的「改回本地封面」用它）。</summary>
+        public void ClearCoverEntry(string path)
+        {
+            lock (_sync) DeleteFile(CoverFile(path));
         }
 
         /// <summary>只清歌词（封面那份不动）。</summary>

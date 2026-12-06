@@ -54,6 +54,10 @@ namespace 播放器.Ui
         }
 
         private readonly ListView _list = new ListView();
+        private readonly TextBox _searchBox = new TextBox();
+        private readonly ComboBox _sortBox = new ComboBox();
+        private readonly Label _searchLabel = new Label();
+        private readonly Label _sortLabel = new Label();
         private readonly Label _hint = new Label();
         private readonly Label _detail = new Label();
         private readonly Button _loadButton = new Button();
@@ -76,7 +80,18 @@ namespace 播放器.Ui
 
         private readonly Font _currentFont;
 
+        private List<SavedPlaylist> _allPlaylists = new List<SavedPlaylist>();
+
+        /// <summary>当前视图（过滤 / 排序之后）；行里的 Tag 指向它。</summary>
         private List<SavedPlaylist> _playlists = new List<SavedPlaylist>();
+
+        /// <summary>排序下拉的选项顺序（下标 ↔ 枚举）。</summary>
+        private readonly List<PlaylistSort> _sortValues = new List<PlaylistSort>();
+
+        private PlaylistSort _sort = PlaylistSort.Custom;
+
+        /// <summary>程序自己在改搜索框 / 下拉时，不要触发“用户又改了一次”的刷新。</summary>
+        private bool _applyingView;
 
         /// <summary>上一次操作的说明（导入结果之类），选中别的歌单时清掉。</summary>
         private string? _note;
@@ -96,6 +111,7 @@ namespace 播放器.Ui
             AllowDrop = true;
 
             _currentFont = new Font(UiFonts.Sidebar, FontStyle.Bold);
+            _sort = PlaylistUsage.Sort;
 
             BuildLayout();
             ApplyDpiLayout();
@@ -105,6 +121,19 @@ namespace 播放器.Ui
         private float DpiScale => DeviceDpi / 96f;
 
         private int Scaled(int value) => (int)Math.Round(value * DpiScale);
+
+        /// <summary>Ctrl+F 把焦点送到搜索框（Esc 清空搜索，空搜索时 Esc 仍关窗）。</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.F))
+            {
+                _searchBox.Focus();
+                _searchBox.SelectAll();
+                return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
 
         /// <summary>
         /// 打开歌单窗口。返回的一律是当前状态（不是 <c>null</c>）：

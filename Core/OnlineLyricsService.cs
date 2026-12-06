@@ -119,6 +119,9 @@ namespace 播放器.Core
         /// <summary>哪些歌词是手选的（1.38.0：下次加载要压过本地歌词，直到用户改回）。</summary>
         private readonly HashSet<string> _manualLyrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>1.39.0：用户手选过封面的路径；加载时压过本地内嵌 / 外挂封面。</summary>
+        private readonly HashSet<string> _manualCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
         /// 这一批里有哪些歌词 / 封面是"从磁盘缓存读出来的"（不是这次联网要来的）。
         /// <para>界面上要分别说「本地缓存」还是「本次运行已取过」——光看"有没有"分不出来：
@@ -281,11 +284,20 @@ namespace 播放器.Core
         public bool HasCover(string path) => TryGetCover(path, out _, out _);
 
         public bool TryGetCover(string path, out byte[]? data, out string? mime) =>
-            TryGetCover(path, out data, out mime, out _);
+            TryGetCover(path, out data, out mime, out _, out _);
 
-        public bool TryGetCover(string path, out byte[]? data, out string? mime, out bool fromDisk)
+        public bool TryGetCover(string path, out byte[]? data, out string? mime, out bool fromDisk) =>
+            TryGetCover(path, out data, out mime, out fromDisk, out _);
+
+        /// <summary>
+        /// 取封面，并告诉调用方它是不是手选的那一张（1.39.0）。
+        /// <para>内存命中看标记表，磁盘命中看条目上的 <c>manual</c>；老条目按 false。</para>
+        /// </summary>
+        public bool TryGetCover(
+            string path, out byte[]? data, out string? mime, out bool fromDisk, out bool manual)
         {
             fromDisk = false;
+            manual = false;
 
             lock (_sync)
             {
@@ -293,18 +305,21 @@ namespace 播放器.Core
                 {
                     data = found.Data;
                     mime = found.Mime;
+                    manual = _manualCovers.Contains(path);
                     return true;
                 }
             }
 
-            if (_cache != null && _cache.TryReadCover(path, out var cachedData, out var cachedMime) &&
+            if (_cache != null &&
+                _cache.TryReadCover(path, out var cachedData, out var cachedMime, out var cachedManual) &&
                 cachedData != null)
             {
-                RememberCover(path, cachedData, cachedMime ?? string.Empty);
+                RememberCover(path, cachedData, cachedMime ?? string.Empty, cachedManual);
 
                 data = cachedData;
                 mime = cachedMime ?? string.Empty;
                 fromDisk = true;
+                manual = cachedManual;
                 return true;
             }
 
@@ -313,28 +328,58 @@ namespace 播放器.Core
             return false;
         }
 
-        public void StoreCover(string path, byte[] data, string mime)
+        /// <summary>这一首有没有手选封面；有就取出来（1.39.0 的「改回本地」与加载优先级用）。</summary>
+        public bool TryGetManualCover(string path, out byte[]? data, out string? mime)
+        {
+            if (TryGetCover(path, out data, out mime, out _, out var manual) && manual) return true;
+
+            data = null;
+            mime = null;
+            return false;
+        }
+
+        public bool HasManualCover(string path) => TryGetManualCover(path, out _, out _);
+
+        /// <summary>存封面；<paramref name="manual"/> 为真表示这是用户手选的那一张。</summary>
+        public void StoreCover(string path, byte[] data, string mime, bool manual = false)
         {
             lock (_sync)
             {
-                if (_covers.Count >= CoverCacheLimit) _covers.Clear();
+                if (_covers.Count >= CoverCacheLimit)
+                {
+                    _covers.Clear();
+                    _coversFromDisk.Clear();
+                    _manualCovers.Clear();
+                }
 
                 _covers[path] = (data, mime);
                 _coversFromDisk.Remove(path);
+
+                if (manual) _manualCovers.Add(path);
+                else _manualCovers.Remove(path);
+
                 _lastReport = null;
             }
 
-            _cache?.WriteCover(path, data, mime);
+            _cache?.WriteCover(path, data, mime, manual);
         }
 
-        private void RememberCover(string path, byte[] data, string mime)
+        private void RememberCover(string path, byte[] data, string mime, bool manual)
         {
             lock (_sync)
             {
-                if (_covers.Count >= CoverCacheLimit) _covers.Clear();
+                if (_covers.Count >= CoverCacheLimit)
+                {
+                    _covers.Clear();
+                    _coversFromDisk.Clear();
+                    _manualCovers.Clear();
+                }
 
                 _covers[path] = (data, mime);
                 _coversFromDisk.Add(path);
+
+                if (manual) _manualCovers.Add(path);
+                else _manualCovers.Remove(path);
             }
         }
 
@@ -364,16 +409,30 @@ namespace 播放器.Core
             _cache?.ClearLyrics();
         }
 
-        /// <summary>忘掉取过的封面（内存与磁盘都忘；歌词那份不动）。</summary>
+        /// <summary>忘掉取过的封面与手选标记（内存与磁盘都忘；歌词那份不动）。</summary>
         public void ClearCovers()
         {
             lock (_sync)
             {
                 _covers.Clear();
                 _coversFromDisk.Clear();
+                _manualCovers.Clear();
             }
 
             _cache?.ClearCovers();
+        }
+
+        /// <summary>忘掉某一首的封面与手选标记（歌词那份不动；1.39.0 的「改回本地」用它）。</summary>
+        public void ClearCoverEntry(string path)
+        {
+            lock (_sync)
+            {
+                _covers.Remove(path);
+                _coversFromDisk.Remove(path);
+                _manualCovers.Remove(path);
+            }
+
+            _cache?.ClearCoverEntry(path);
         }
 
         /// <summary>两份缓存都忘掉（磁盘也清空）。</summary>
@@ -386,6 +445,7 @@ namespace 播放器.Core
                 _lyricsFromDisk.Clear();
                 _coversFromDisk.Clear();
                 _manualLyrics.Clear();
+                _manualCovers.Clear();
             }
 
             _cache?.Clear();
@@ -401,6 +461,7 @@ namespace 播放器.Core
                 _lyricsFromDisk.Remove(path);
                 _coversFromDisk.Remove(path);
                 _manualLyrics.Remove(path);
+                _manualCovers.Remove(path);
             }
 
             _cache?.ClearEntry(path);

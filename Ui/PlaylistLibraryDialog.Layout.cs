@@ -24,7 +24,60 @@ namespace 播放器.Ui
                          + "顺序记在同一个文件夹的「" + PlaylistLibrary.OrderFileName
                          + "」里，删掉它就回到按名字排。"
                          + "删掉的歌单会进「歌单回收站」，关掉程序之后也还能恢复（同名不覆盖）。"
+                         + "上面的搜索框可以按名字筛（空格分隔多关键字），排序只改显示、不动歌单文件；"
+                         + "搜索中或不是自定义顺序时不能拖动换位。"
                          + "外面的 m3u / m3u8 也可以直接拖进来收进歌单库。";
+            _searchLabel.AutoSize = true;
+            _searchLabel.Text = "搜索：";
+
+            _searchBox.PlaceholderText = "歌单名（空格分隔多关键字，Esc 清空）";
+            _searchBox.TextChanged += (s, e) =>
+            {
+                if (_applyingView) return;
+                ApplyView();
+            };
+            _searchBox.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Escape || _searchBox.Text.Length == 0) return;
+
+                _searchBox.Clear();
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            };
+
+            _sortLabel.AutoSize = true;
+            _sortLabel.Text = "排序：";
+
+            _sortBox.DropDownStyle = ComboBoxStyle.DropDownList;
+
+            _applyingView = true;
+            try
+            {
+                foreach (PlaylistSort sort in Enum.GetValues<PlaylistSort>())
+                {
+                    _sortValues.Add(sort);
+                    _sortBox.Items.Add(PlaylistLibraryView.DescribeSort(sort));
+                }
+
+                var index = _sortValues.IndexOf(_sort);
+                _sortBox.SelectedIndex = index < 0 ? 0 : index;
+            }
+            finally
+            {
+                _applyingView = false;
+            }
+
+            _sortBox.SelectedIndexChanged += (s, e) =>
+            {
+                if (_applyingView || _sortBox.SelectedIndex < 0 ||
+                    _sortBox.SelectedIndex >= _sortValues.Count)
+                    return;
+
+                _sort = _sortValues[_sortBox.SelectedIndex];
+                PlaylistUsage.SetSort(_sort);
+                ApplyView();
+            };
+
             _list.View = View.Details;
             _list.FullRowSelect = true;
 
@@ -40,6 +93,7 @@ namespace 播放器.Ui
             _list.Columns.Add("歌单", 250, HorizontalAlignment.Left);
             _list.Columns.Add("曲目", 70, HorizontalAlignment.Right);
             _list.Columns.Add("最后修改", 150, HorizontalAlignment.Left);
+            _list.Columns.Add("大小", 80, HorizontalAlignment.Right);
 
             _list.SelectedIndexChanged += (s, e) => OnSelectionChanged();
             _list.DoubleClick += (s, e) => LoadSelected();
@@ -84,7 +138,7 @@ namespace 播放器.Ui
 
             Controls.AddRange(new Control[]
             {
-                _hint, _list, _detail,
+                _hint, _searchLabel, _searchBox, _sortLabel, _sortBox, _list, _detail,
                 _loadButton, _appendButton, _undoDeleteButton, _newButton, _renameButton, _batchButton,
                 _deleteButton, _folderButton, _closeButton
             });
@@ -116,14 +170,29 @@ namespace 播放器.Ui
             _hint.MaximumSize = new Size(width - padding * 2, 0);
 
             var hintHeight = Math.Max(Scaled(30), _hint.PreferredSize.Height);
-            var listTop = _hint.Top + hintHeight + Scaled(10);
-
+            var searchTop = _hint.Top + hintHeight + Scaled(10);
+            var searchHeight = Scaled(26);
             var listWidth = width - padding * 2;
 
+            _searchLabel.Location = new Point(padding, searchTop + Scaled(4));
+            var searchLeft = padding + _searchLabel.PreferredSize.Width + gap;
+            var searchWidth = Scaled(300);
+
+            _searchBox.Bounds = new Rectangle(searchLeft, searchTop, searchWidth, searchHeight);
+
+            _sortLabel.Location = new Point(_searchBox.Right + gap * 2, searchTop + Scaled(4));
+            _sortBox.Bounds = new Rectangle(
+                _sortLabel.Right + gap, searchTop, Scaled(190), searchHeight);
+
+            var listTop = searchTop + searchHeight + Scaled(10);
+
             _list.Bounds = new Rectangle(padding, listTop, listWidth, Scaled(240));
-            _list.Columns[0].Width = Math.Max(Scaled(120), listWidth - Scaled(70) - Scaled(150) - Scaled(24));
+            _list.Columns[0].Width = Math.Max(
+                Scaled(120),
+                listWidth - Scaled(70) - Scaled(150) - Scaled(80) - Scaled(24));
             _list.Columns[1].Width = Scaled(70);
             _list.Columns[2].Width = Scaled(150);
+            _list.Columns[3].Width = Scaled(80);
 
             // 明细那一行里有完整路径，必须限宽让它折行：
             // AutoSize 的 Label 不限宽就会一路撑到 1000 多像素、直接超出窗口（实测踩到过）。

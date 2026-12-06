@@ -16,6 +16,7 @@ namespace 播放器.Ui
 
         private void OnRowDrag(object? sender, ItemDragEventArgs e)
         {
+            if (!CanReorder) return;
             if (e.Button != MouseButtons.Left) return;
 
             // 1.33.0：多选也允许拖，按一个块移动（块内相对顺序不变）。
@@ -37,7 +38,7 @@ namespace 播放器.Ui
 
         private void OnRowsDragOver(object? sender, DragEventArgs e)
         {
-            if (!_draggingRow) return;      // 从外面拖文件进来时走导入那条路
+            if (!CanReorder || !_draggingRow) return;   // 从外面拖文件进来时走导入那条路
 
             var point = _list.PointToClient(new Point(e.X, e.Y));
             var target = _list.InsertionMark.NearestIndex(point);
@@ -55,7 +56,7 @@ namespace 播放器.Ui
 
         private void OnRowsDragDrop(object? sender, DragEventArgs e)
         {
-            if (!_draggingRow) return;      // 同上
+            if (!CanReorder || !_draggingRow) return;   // 同上
 
             var insertAt = _list.InsertionMark.Index;
             var after = _list.InsertionMark.AppearsAfterItem;

@@ -354,6 +354,19 @@ Assert-Contains "docs\参考手册.md" $reference "手选歌词优先于本地�
 Assert-Contains "CHANGELOG.md" $changelog "歌单覆盖保存可回退" "CHANGELOG 要写歌单历史"
 Assert-Absent "docs\参考手册.md" $reference "本地 `.lrc` / 内嵌歌词仍优先" "1.38.0 起手选歌词优先，旧的绝对口径不能留着"
 
+# 1.39.0：手选封面锁定 + 歌单库搜索与整理。
+Assert-Contains "README.md" $readme "手选封面缓存（1.39.0）" "README 要写手选封面锁定"
+Assert-Contains "README.md" $readme "歌单库搜索与排序（1.39.0）" "README 要写歌单库搜索与排序"
+Assert-Contains "docs\介绍.md" $intro "手选封面缓存（1.39.0）" "介绍要写手选封面锁定"
+Assert-Contains "docs\介绍.md" $intro "歌单库搜索与排序（1.39.0）" "介绍要写歌单库搜索与排序"
+Assert-Contains "docs\参考手册.md" $reference "手选封面缓存（1.39.0）" "参考手册要写手选封面锁定"
+Assert-Contains "docs\参考手册.md" $reference "歌单库搜索与排序（1.39.0）" "参考手册要写歌单库搜索与排序"
+Assert-Contains "CHANGELOG.md" $changelog "手选封面锁定" "CHANGELOG 要写手选封面锁定"
+Assert-Contains "CHANGELOG.md" $changelog "歌单库搜索" "CHANGELOG 要写歌单库搜索"
+Assert-Absent "README.md" $readme "手选只锁歌词" "1.39.0 起手选封面也锁定，旧口径不能留着"
+Assert-Absent "docs\介绍.md" $intro "手选只锁歌词" "1.39.0 起手选封面也锁定，旧口径不能留着"
+Assert-Absent "docs\参考手册.md" $reference "不锁封面" "1.39.0 起手选封面也锁定，旧口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

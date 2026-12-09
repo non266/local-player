@@ -58,6 +58,12 @@ namespace 播放器.Core
         /// <summary>删除前的最后修改时间（UTC）；恢复时尽力写回。</summary>
         public DateTime LastWriteTimeUtc { get; }
 
+        /// <summary>删除前的歌单库分组（1.40.0）；旧记录没有时为空。</summary>
+        public string Folder { get; internal set; } = string.Empty;
+
+        /// <summary>删除前的歌单库标签（1.40.0）；旧记录没有时为空。</summary>
+        public IReadOnlyList<string> Tags { get; internal set; } = Array.Empty<string>();
+
         /// <summary>回收记录所在目录（只在 Core 内用；不交给界面拼路径）。</summary>
         internal string DirectoryPath { get; set; } = string.Empty;
 
@@ -123,6 +129,12 @@ namespace 播放器.Core
             public long Size { get; set; }
 
             public int ItemCount { get; set; }
+
+            /// <summary>1.40.0：删除前的虚拟分组；旧记录默认空。</summary>
+            public string Folder { get; set; } = string.Empty;
+
+            /// <summary>1.40.0：删除前的标签；旧记录默认空。</summary>
+            public List<string> Tags { get; set; } = new List<string>();
         }
 
         // ---- 删除 / 捕获 -----------------------------------------------------
@@ -152,6 +164,8 @@ namespace 播放器.Core
             byte[] contents;
             DateTime modified;
             int itemCount;
+            var folder = PlaylistOrganizer.FolderOf(name);
+            var tags = PlaylistOrganizer.TagsOf(name);
 
             try
             {
@@ -187,7 +201,9 @@ namespace 播放器.Core
                     DeletedAtUtc = deletedAtUtc,
                     LastWriteTimeUtc = modified,
                     Size = contents.LongLength,
-                    ItemCount = itemCount
+                    ItemCount = itemCount,
+                    Folder = folder,
+                    Tags = tags.ToList()
                 };
 
                 File.WriteAllText(
@@ -223,6 +239,9 @@ namespace 播放器.Core
             // 1.39.0：删掉的歌单不再算“最近使用”。
             PlaylistUsage.Remove(Path.GetFileNameWithoutExtension(source));
 
+            // 1.40.0：分组 / 标签也一起清掉；回收记录里已经留了一份，恢复时写回。
+            PlaylistOrganizer.Remove(Path.GetFileNameWithoutExtension(source));
+
             deleted = new DeletedPlaylist(
                 id,
                 Path.GetFileNameWithoutExtension(source),
@@ -232,7 +251,9 @@ namespace 播放器.Core
                 deletedAtUtc,
                 modified)
             {
-                DirectoryPath = finalDirectory
+                DirectoryPath = finalDirectory,
+                Folder = folder,
+                Tags = tags
             };
 
             return true;
@@ -363,6 +384,9 @@ namespace 播放器.Core
             // 内容已经回来了；记录删不掉只记日志（下次恢复会因同名冲突失败，用户可永久删除）。
             TryDeleteDirectory(record.DirectoryPath);
             PlaylistLibrary.Invalidate();
+
+            // 1.40.0：分组 / 标签也写回；写失败只记日志，歌单内容仍然算恢复成功。
+            PlaylistOrganizer.Restore(clean, record.Folder, record.Tags);
 
             name = clean;
             return true;
@@ -584,7 +608,9 @@ namespace 播放器.Core
                 meta.DeletedAtUtc,
                 meta.LastWriteTimeUtc)
             {
-                DirectoryPath = directory
+                DirectoryPath = directory,
+                Folder = meta.Folder ?? string.Empty,
+                Tags = meta.Tags?.ToArray() ?? Array.Empty<string>()
             };
 
             return true;

@@ -15,6 +15,7 @@ namespace SmokeTest
             if (!CheckOnlineCandidatesPure()) return false;
             if (!CheckOnlineCandidateDialog()) return false;
             if (!CheckOnlineCandidateEndToEnd()) return false;
+            if (!CheckOnlineManualSearch()) return false;
 
             Log(16, "在线候选手选正常：候选按标题 / 歌手 / 时间轴排序并标推荐、"
                     + "选哪条就应用哪条（不会又退回自动推荐）、歌词预览与封面复选框默认值正确、"

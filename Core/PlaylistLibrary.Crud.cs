@@ -77,12 +77,18 @@ namespace 播放器.Core
 
             var info = new FileInfo(path);
 
-            return new SavedPlaylist(
+            var saved = new SavedPlaylist(
                 Path.GetFileNameWithoutExtension(path),
                 info.FullName,
                 info.Exists ? info.LastWriteTimeUtc : DateTime.UtcNow,
                 items.Count,
-                info.Exists ? info.Length : 0);
+                info.Exists ? info.Length : 0)
+            {
+                Folder = PlaylistOrganizer.FolderOf(Path.GetFileNameWithoutExtension(path)),
+                Tags = PlaylistOrganizer.TagsOf(Path.GetFileNameWithoutExtension(path))
+            };
+
+            return saved;
         }
 
         /// <summary>
@@ -234,6 +240,11 @@ namespace 播放器.Core
 
             // 1.39.0：最近使用记录也跟着名字走。
             PlaylistUsage.Rename(
+                Path.GetFileNameWithoutExtension(path),
+                Path.GetFileNameWithoutExtension(destination));
+
+            // 1.40.0：分组 / 标签也跟着名字走。
+            PlaylistOrganizer.Rename(
                 Path.GetFileNameWithoutExtension(path),
                 Path.GetFileNameWithoutExtension(destination));
 

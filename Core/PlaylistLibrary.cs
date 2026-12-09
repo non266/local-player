@@ -33,6 +33,18 @@ namespace 播放器.Core
 
         /// <summary>最后修改时间（本地时间）。</summary>
         public DateTime ModifiedLocal => ModifiedUtc.ToLocalTime();
+
+        /// <summary>
+        /// 歌单库里的虚拟分组（1.40.0）；空字符串表示未分组。
+        /// <para>它只是歌单库元数据，不移动磁盘上的 m3u8 文件。</para>
+        /// </summary>
+        public string Folder { get; internal set; } = string.Empty;
+
+        /// <summary>歌单库里的标签（1.40.0），最多 <see cref="PlaylistOrganizer.MaximumTags"/> 个。</summary>
+        public IReadOnlyList<string> Tags { get; internal set; } = Array.Empty<string>();
+
+        /// <summary>标签列显示用的文本；没有标签时为空字符串。</summary>
+        public string TagsText => Tags.Count == 0 ? string.Empty : string.Join(" · ", Tags);
     }
 
     /// <summary>载入歌单的结果。</summary>
@@ -164,6 +176,9 @@ namespace 播放器.Core
 
             found.AddRange(byName.Values);
             found.Sort((a, b) => CompareNatural(a.Name, b.Name));
+
+            // 1.40.0：分组 / 标签跟着歌单名走；读不到整理文件时全部按未分组处理。
+            PlaylistOrganizer.ApplyTo(found);
 
             return ApplyOrder(found);
         }

@@ -11,17 +11,22 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 61,720 行 / **232 个文件** |
-| `Core/` | 21,538 行 / 103 个文件 |
-| `Ui/` | 21,758 行 / 79 个文件 |
-| `MainForm*` 这一族 partial | 17,541 行 / **47 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 39,511 行 / 112 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 63,740 行 / **237 个文件** |
+| `Core/` | 22,931 行 / 107 个文件 |
+| `Ui/` | 22,996 行 / 82 个文件 |
+| `MainForm*` 这一族 partial | 17,740 行 / **47 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 40,393 行 / 114 个文件 |
 
-> 数字最后一次量是在 **2026-12-05（1.38.0：歌单历史 + 手选歌词锁定）**。
-> 1.38.0 新增 `Core/PlaylistVersionStore` / `Ui/PlaylistHistoryDialog` /
-> `MainForm.PlaylistHistory` 三个产品文件（227 → 230），冒烟新增
-> `Program.PlaylistHistory` / `Program.OnlineLyrics.ManualCache` 两个文件（108 → 110）；
-> 仍是 **35 个运行步骤 / 40 项检查**（新断言挂在第 16 / 17 项里），详情见 §57。
+> 数字最后一次量是在 **2026-12-09（1.40.0：歌单库分组 / 标签 + 在线歌词手动搜索）**。
+> 1.40.0 新增 `Core/PlaylistOrganizer` / `Core/OnlineSearchQuery` 两个产品文件与
+> `Ui/PlaylistOrganizeDialog` / `Ui/OnlineSearchDialog` / `Ui/PlaylistLibraryDialog.Organize`
+> 三个 UI 文件（232 → 237），冒烟新增 `Program.PlaylistLibrary.Organizer` /
+> `Program.OnlineLyrics.ManualSearch` 两个文件（112 → 114）；仍是 **35 个运行步骤 / 40 项检查**
+> （新断言挂在第 16 / 17 项里），详情见 §59 / §60。
+>
+> 1.39.0 那一版的记录（2026-12-06：手选封面锁定 + 歌单库搜索 / 整理）：
+> 新增 `Core/PlaylistLibraryView` / `Core/PlaylistUsage` 两个产品文件（230 → 232），
+> 冒烟新增 2 个文件（110 → 112）；仍是 35 / 40，详情见 §58。
 >
 > 1.37.0 那一版的记录（2026-12-02：播放列表会话保护）：
 > 新增 `Core/SessionSnapshot` / `SessionSnapshotStore` / `SessionDraftWriter` 三个产品文件
@@ -2364,3 +2369,43 @@ ThumbnailQueue（专用线程）
   改回本地且不碰歌词 / 手选存在时不联网；过滤与自然排序 / 未知曲目数最后 / 大小与修改时间 /
   最近使用回退 / 500 条上限 / 坏文件；窗口搜索、排序、拖动守卫、目标揭示与跨窗口排序保留。
   新增 2 个冒烟分部文件。
+
+## 59. 歌单库分组与标签（1.40.0）
+
+- **缺口**：1.39 给了搜索 / 排序 / 最近使用，但没有“把歌单归到一起”的办法；
+  歌单一多只能靠名字搜索。
+- **存储**：新增 `Core/PlaylistOrganizer`，文件 `数据目录\歌单库整理.json`（`v` / `entries`，
+  每项 `folder` + `tags`）。UTF-8、原子写、名字不区分大小写；坏文件 / 未知版本按空记录处理。
+  不是设置字段，不参与设置方案。
+- **模型**：`SavedPlaylist` 增加 `Folder` / `Tags` / `TagsText`；`PlaylistLibrary.List` 与
+  `Save` 填入；`PlaylistLibraryView.Filter` / `Apply` 增加 `folder` / `tag` 参数，
+  搜索词匹配歌单名 / 分组路径 / 标签，分组过滤包含后代；新增 `FolderCounts` / `CountUnfiled`。
+- **窗口**：`Ui/PlaylistLibraryDialog` 920 宽；左侧分组树（全部 / 未分组 / 分组，父计数含后代）、
+  标签下拉、第五列「标签」、「整理…」按钮。搜索、分组、标签、排序任一非默认时禁止拖动；
+  新建 / 导入 / 改名 / 撤销删除 / 整理的目标被藏起来时 `ResetView` 一次清掉全部视图条件。
+- **整理**：`Ui/PlaylistOrganizeDialog` 单选默认勾两项并预填；多选默认不勾，只改勾选项。
+  `PlaylistOrganizer.UpdateMany` 先组新表再原子写，失败不改内存；分组 / 标签改动不把
+  当前播放列表标成「未保存」。
+- **生命周期**：`PlaylistLibrary.Rename` 搬元数据；`PlaylistRecycleBin.Capture` 把分组 / 标签
+  写进 `meta.json` 并清掉库里的记录；`Restore` 写回；旧记录缺字段按空处理。
+- **测试**：并入第 17 项（仍 35 / 40）：归一化 / 上限 / 保留名 / 坏文件 / 批量非法不部分生效、
+  写读往返、List 填字段、改名 / 删除 / 恢复、整理窗口、分组树计数、组合过滤、标签列、
+  拖动守卫、目标揭示。新增 `Program.PlaylistLibrary.Organizer` 一个冒烟分部文件。
+
+## 60. 在线歌词手动搜索（1.40.0）
+
+- **缺口**：1.36 的候选搜索只能用当前文件标签；标签写错时（曲名是文件名、歌手为空）
+  连候选都搜不出来，用户没有地方改查询。
+- **查询模型**：`Core/OnlineSearchQuery`：曲名 / 专辑 / 歌手去空格，
+  至少一项非空，每项最多 200 字符，拒绝控制字符；`FromTags` 用标签、曲名回退文件名 stem。
+  查询只用于本次请求，不写缓存 / 设置 / 历史。
+- **窗口**：`Ui/OnlineSearchDialog` 三个输入框，预填标签，窗口本身不发请求；
+  取消返回 `null`。
+- **主窗体**：`MainForm.OnlineLyrics` 新菜单项 `按歌名 / 歌手搜索…`；与「从候选里手选…」
+  共用 `RunOnlineCandidateSearchAsync`（搜索 → 排名 → 候选窗口 → 应用）；
+  手动查询只改 `OnlineLookupRequest` 的 `Title` / `Album` / `Artist`，候选排序用新值，
+  应用仍走 `ApplyOnlineCandidateAsync`（`manual:true`）。切歌 / 取消 / 无地址 / 视频 /
+  空列表都不写缓存；只对当前本地音频开放。
+- **测试**：并入第 16 项（仍 35 / 40）：查询校验 / 窗口预填与取消 / 菜单入口 /
+  假服务器收到的查询参数 / 手选缓存 / 视频与空列表禁用 / 没地址拒绝。
+  新增 `Program.OnlineLyrics.ManualSearch` 一个冒烟分部文件。

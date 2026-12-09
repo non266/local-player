@@ -20,17 +20,18 @@ namespace 播放器.Ui
             _hint.Text = "歌单存在数据目录的「播放列表」文件夹里，一个歌单一个 m3u8 文件。"
                          + "双击一行就能载入；按住 Ctrl / Shift 可以多选，多选之后「删除」会一次删掉这几个、"
                          + "「批量重命名…」会按这里的顺序把它们改成「基名 1」「基名 2」…。"
+                         + "左边是虚拟分组，不会移动磁盘上的歌单文件；上面的搜索框按歌单名 / 分组 / 标签筛"
+                         + "（空格分隔多关键字），标签下拉再按标签筛。"
                          + "拖动选中的一行或几行可以调整歌单顺序；多选时按一个块移动，块内相对顺序不变。"
                          + "顺序记在同一个文件夹的「" + PlaylistLibrary.OrderFileName
                          + "」里，删掉它就回到按名字排。"
                          + "删掉的歌单会进「歌单回收站」，关掉程序之后也还能恢复（同名不覆盖）。"
-                         + "上面的搜索框可以按名字筛（空格分隔多关键字），排序只改显示、不动歌单文件；"
-                         + "搜索中或不是自定义顺序时不能拖动换位。"
+                         + "搜索、分组或标签过滤、非自定义排序时不能拖动换位。"
                          + "外面的 m3u / m3u8 也可以直接拖进来收进歌单库。";
             _searchLabel.AutoSize = true;
             _searchLabel.Text = "搜索：";
 
-            _searchBox.PlaceholderText = "歌单名（空格分隔多关键字，Esc 清空）";
+            _searchBox.PlaceholderText = "歌单名 / 分组 / 标签（空格分隔多关键字，Esc 清空）";
             _searchBox.TextChanged += (s, e) =>
             {
                 if (_applyingView) return;
@@ -78,10 +79,35 @@ namespace 播放器.Ui
                 ApplyView();
             };
 
+            _tagLabel.AutoSize = true;
+            _tagLabel.Text = "标签：";
+
+            _tagBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _tagBox.SelectedIndexChanged += (s, e) =>
+            {
+                if (_applyingView || _tagBox.SelectedIndex < 0) return;
+
+                _tagFilter = _tagBox.SelectedIndex == 0 ? null : _tagValues[_tagBox.SelectedIndex];
+                ApplyView();
+            };
+
+            _folderTree.BorderStyle = BorderStyle.FixedSingle;
+            _folderTree.FullRowSelect = true;
+            _folderTree.HideSelection = false;
+            _folderTree.ShowNodeToolTips = true;
+            _folderTree.ShowLines = true;
+            _folderTree.AfterSelect += (s, e) =>
+            {
+                if (_applyingView) return;
+
+                _folderFilter = e.Node?.Tag as string;
+                ApplyView();
+            };
+
             _list.View = View.Details;
             _list.FullRowSelect = true;
 
-            // 多选只为"批量删除"：载入 / 追加 / 重命名 都是针对一份歌单的动作，
+            // 多选只为"批量删除 / 批量整理"：载入 / 追加 / 重命名 都是针对一份歌单的动作，
             // 多选时它们会点不动（见 OnSelectionChanged）
             _list.MultiSelect = true;
             _list.HideSelection = false;
@@ -90,10 +116,11 @@ namespace 播放器.Ui
             _list.UseCompatibleStateImageBehavior = false;
             _list.BorderStyle = BorderStyle.FixedSingle;
             _list.AllowDrop = true;
-            _list.Columns.Add("歌单", 250, HorizontalAlignment.Left);
-            _list.Columns.Add("曲目", 70, HorizontalAlignment.Right);
-            _list.Columns.Add("最后修改", 150, HorizontalAlignment.Left);
-            _list.Columns.Add("大小", 80, HorizontalAlignment.Right);
+            _list.Columns.Add("歌单", 240, HorizontalAlignment.Left);
+            _list.Columns.Add("曲目", 60, HorizontalAlignment.Right);
+            _list.Columns.Add("最后修改", 140, HorizontalAlignment.Left);
+            _list.Columns.Add("大小", 75, HorizontalAlignment.Right);
+            _list.Columns.Add("标签", 140, HorizontalAlignment.Left);
 
             _list.SelectedIndexChanged += (s, e) => OnSelectionChanged();
             _list.DoubleClick += (s, e) => LoadSelected();
@@ -123,6 +150,9 @@ namespace 播放器.Ui
             _batchButton.Text = "批量重命名…";
             _batchButton.Click += (s, e) => BatchRename(null);
 
+            _organizeButton.Text = "整理…";
+            _organizeButton.Click += (s, e) => OrganizeSelected();
+
             _deleteButton.Text = "删除";
             _deleteButton.Click += (s, e) => DeleteSelected(confirm: true);
 
@@ -138,9 +168,10 @@ namespace 播放器.Ui
 
             Controls.AddRange(new Control[]
             {
-                _hint, _searchLabel, _searchBox, _sortLabel, _sortBox, _list, _detail,
+                _hint, _searchLabel, _searchBox, _sortLabel, _sortBox,
+                _tagLabel, _tagBox, _folderTree, _list, _detail,
                 _loadButton, _appendButton, _undoDeleteButton, _newButton, _renameButton, _batchButton,
-                _deleteButton, _folderButton, _closeButton
+                _organizeButton, _deleteButton, _folderButton, _closeButton
             });
 
             AcceptButton = _loadButton;
@@ -155,8 +186,7 @@ namespace 播放器.Ui
         /// 按测量结果摆一遍：提示文字可能是一行也可能是三行（DPI 越大行数越多），
         /// 列表要接在它的真实高度下面，不能按"固定 40 像素"估。
         /// <para>
-        /// 按钮排两行：一行是"载入 / 追加"这类主操作加关闭，另一行是新建 / 改名 / 删除 / 文件夹。
-        /// 七个按钮挤一行会超出窗口（125% 缩放下尤其明显）。
+        /// 窗口 920 宽：左边分组树 180，右边列表 / 详情；按钮两行。
         /// </para>
         /// </summary>
         private void ApplyDpiLayout()
@@ -172,31 +202,42 @@ namespace 播放器.Ui
             var hintHeight = Math.Max(Scaled(30), _hint.PreferredSize.Height);
             var searchTop = _hint.Top + hintHeight + Scaled(10);
             var searchHeight = Scaled(26);
-            var listWidth = width - padding * 2;
 
             _searchLabel.Location = new Point(padding, searchTop + Scaled(4));
             var searchLeft = padding + _searchLabel.PreferredSize.Width + gap;
-            var searchWidth = Scaled(300);
+            var searchWidth = Scaled(230);
 
             _searchBox.Bounds = new Rectangle(searchLeft, searchTop, searchWidth, searchHeight);
 
             _sortLabel.Location = new Point(_searchBox.Right + gap * 2, searchTop + Scaled(4));
             _sortBox.Bounds = new Rectangle(
-                _sortLabel.Right + gap, searchTop, Scaled(190), searchHeight);
+                _sortLabel.Right + gap, searchTop, Scaled(160), searchHeight);
+
+            _tagLabel.Location = new Point(_sortBox.Right + gap * 2, searchTop + Scaled(4));
+            _tagBox.Bounds = new Rectangle(
+                _tagLabel.Right + gap, searchTop, Scaled(130), searchHeight);
 
             var listTop = searchTop + searchHeight + Scaled(10);
 
-            _list.Bounds = new Rectangle(padding, listTop, listWidth, Scaled(240));
+            var treeWidth = Scaled(180);
+            var treeGap = Scaled(12);
+            var listLeft = padding + treeWidth + treeGap;
+            var listWidth = width - padding - listLeft;
+
+            _folderTree.Bounds = new Rectangle(padding, listTop, treeWidth, Scaled(300));
+            _list.Bounds = new Rectangle(listLeft, listTop, listWidth, Scaled(300));
+
             _list.Columns[0].Width = Math.Max(
                 Scaled(120),
-                listWidth - Scaled(70) - Scaled(150) - Scaled(80) - Scaled(24));
-            _list.Columns[1].Width = Scaled(70);
-            _list.Columns[2].Width = Scaled(150);
-            _list.Columns[3].Width = Scaled(80);
+                listWidth - Scaled(60) - Scaled(140) - Scaled(75) - Scaled(140) - Scaled(24));
+            _list.Columns[1].Width = Scaled(60);
+            _list.Columns[2].Width = Scaled(140);
+            _list.Columns[3].Width = Scaled(75);
+            _list.Columns[4].Width = Scaled(140);
 
             // 明细那一行里有完整路径，必须限宽让它折行：
             // AutoSize 的 Label 不限宽就会一路撑到 1000 多像素、直接超出窗口（实测踩到过）。
-            _detail.MaximumSize = new Size(listWidth, 0);
+            _detail.MaximumSize = new Size(width - padding * 2, 0);
             _detail.Location = new Point(padding, _list.Bottom + gap);
 
             var firstRow = Math.Max(_list.Bottom + Scaled(30), _detail.Bottom + gap + Scaled(6));
@@ -206,9 +247,10 @@ namespace 播放器.Ui
             var appendWidth = Scaled(140);
             var undoWidth = Scaled(112);
             var closeWidth = Scaled(90);
-            var newWidth = Scaled(120);
+            var newWidth = Scaled(110);
             var renameWidth = Scaled(90);
             var batchWidth = Scaled(130);
+            var organizeWidth = Scaled(90);
             var deleteWidth = Scaled(76);
             var folderWidth = Scaled(140);
 
@@ -217,7 +259,7 @@ namespace 播放器.Ui
             _appendButton.Bounds = new Rectangle(
                 _loadButton.Right + gap, firstRow, appendWidth, buttonHeight);
 
-            // 撤销删除放在"载入 / 追加"这一行：第二行已经挤了 5 个按钮，
+            // 撤销删除放在"载入 / 追加"这一行：第二行已经挤了 6 个按钮，
             // 125% 下再加一个会顶出窗口（实测布局余量不够）。
             _undoDeleteButton.Bounds = new Rectangle(
                 _appendButton.Right + gap, firstRow, undoWidth, buttonHeight);
@@ -233,8 +275,11 @@ namespace 播放器.Ui
             _batchButton.Bounds = new Rectangle(
                 _renameButton.Right + gap, secondRow, batchWidth, buttonHeight);
 
+            _organizeButton.Bounds = new Rectangle(
+                _batchButton.Right + gap, secondRow, organizeWidth, buttonHeight);
+
             _deleteButton.Bounds = new Rectangle(
-                _batchButton.Right + gap, secondRow, deleteWidth, buttonHeight);
+                _organizeButton.Right + gap, secondRow, deleteWidth, buttonHeight);
 
             _folderButton.Bounds = new Rectangle(
                 _deleteButton.Right + gap, secondRow, folderWidth, buttonHeight);

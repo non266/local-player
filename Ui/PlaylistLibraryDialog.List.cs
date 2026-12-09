@@ -19,14 +19,157 @@ namespace 播放器.Ui
             _allPlaylists = PlaylistLibrary.List().ToList();
             _note = null;
 
+            RefreshFilters();
             ApplyView(selectName, revealTarget: true);
         }
 
         /// <summary>
-        /// 按当前搜索词与排序重建行；<b>不重新读盘</b>（打字时每次读盘太贵）。
+        /// 重建左侧分组树与标签下拉。计数是歌单库总数，不随搜索 / 标签筛选变化。
+        /// 选中的分组 / 标签如果已经不存在，退回「全部」。
+        /// </summary>
+        private void RefreshFilters()
+        {
+            _applyingView = true;
+
+            try
+            {
+                var wantedFolder = _folderFilter;
+                var wantedTag = _tagFilter;
+
+                _folderTree.BeginUpdate();
+
+                try
+                {
+                    _folderTree.Nodes.Clear();
+
+                    var total = _allPlaylists.Count;
+                    var unfiled = PlaylistLibraryView.CountUnfiled(_allPlaylists);
+
+                    var allNode = new TreeNode($"{PlaylistOrganizer.AllFolderLabel}（{total}）")
+                    {
+                        Tag = null,
+                        ToolTipText = "全部歌单"
+                    };
+
+                    var unfiledNode = new TreeNode($"{PlaylistOrganizer.UnfiledFolderLabel}（{unfiled}）")
+                    {
+                        Tag = string.Empty,
+                        ToolTipText = "没有分到任何分组的歌单"
+                    };
+
+                    _folderTree.Nodes.Add(allNode);
+                    _folderTree.Nodes.Add(unfiledNode);
+
+                    var nodes = new Dictionary<string, TreeNode>(StringComparer.CurrentCultureIgnoreCase);
+
+                    foreach (var count in PlaylistLibraryView.FolderCounts(_allPlaylists))
+                    {
+                        var separator = count.Path.LastIndexOf('/');
+                        var leaf = separator < 0 ? count.Path : count.Path.Substring(separator + 1);
+                        var parentPath = separator < 0 ? string.Empty : count.Path.Substring(0, separator);
+
+                        var node = new TreeNode($"{leaf}（{count.Count}）")
+                        {
+                            Tag = count.Path,
+                            ToolTipText = count.Path
+                        };
+
+                        if (parentPath.Length > 0 && nodes.TryGetValue(parentPath, out var parent))
+                            parent.Nodes.Add(node);
+                        else
+                            _folderTree.Nodes.Add(node);
+
+                        nodes[count.Path] = node;
+                    }
+
+                    _folderTree.ExpandAll();
+
+                    var folderNode = FindFolderNode(wantedFolder) ?? allNode;
+                    _folderFilter = folderNode.Tag as string;
+                    _folderTree.SelectedNode = folderNode;
+                    folderNode.EnsureVisible();
+                }
+                finally
+                {
+                    _folderTree.EndUpdate();
+                }
+
+                _tagValues.Clear();
+                _tagValues.Add("全部标签");
+
+                var tags = _allPlaylists
+                    .SelectMany(playlist => playlist.Tags)
+                    .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                    .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+
+                tags.Sort((left, right) =>
+                {
+                    var byName = PlaylistLibrary.CompareNatural(left, right);
+                    return byName != 0 ? byName : string.CompareOrdinal(left, right);
+                });
+
+                _tagValues.AddRange(tags);
+
+                _tagBox.BeginUpdate();
+
+                try
+                {
+                    _tagBox.Items.Clear();
+
+                    foreach (var value in _tagValues) _tagBox.Items.Add(value);
+
+                    var tagIndex = wantedTag == null
+                        ? 0
+                        : _tagValues.FindIndex(value =>
+                            string.Equals(value, wantedTag, StringComparison.CurrentCultureIgnoreCase));
+
+                    if (tagIndex < 0) tagIndex = 0;
+
+                    _tagFilter = tagIndex == 0 ? null : _tagValues[tagIndex];
+                    _tagBox.SelectedIndex = tagIndex;
+                }
+                finally
+                {
+                    _tagBox.EndUpdate();
+                }
+            }
+            finally
+            {
+                _applyingView = false;
+            }
+        }
+
+        private TreeNode? FindFolderNode(string? folder)
+        {
+            foreach (TreeNode node in _folderTree.Nodes)
+            {
+                var found = FindFolderNode(node, folder);
+                if (found != null) return found;
+            }
+
+            return null;
+        }
+
+        private static TreeNode? FindFolderNode(TreeNode node, string? folder)
+        {
+            if (string.Equals(node.Tag as string, folder, StringComparison.CurrentCultureIgnoreCase))
+                return node;
+
+            foreach (TreeNode child in node.Nodes)
+            {
+                var found = FindFolderNode(child, folder);
+                if (found != null) return found;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 按当前搜索词、排序、分组、标签重建行；<b>不重新读盘</b>（打字时每次读盘太贵）。
         /// <para>
         /// <paramref name="selectName"/> 是新建 / 导入 / 改名 / 撤销删除的目标；它可能被当前
-        /// 搜索或排序藏起来，这时清掉搜索并回到自定义顺序再选一次，避免“操作成功但看不见”。
+        /// 搜索、排序、分组、标签藏起来，这时清掉所有这些视图条件再选一次，避免“操作成功但看不见”。
         /// </para>
         /// </summary>
         private void ApplyView(string? selectName = null, bool revealTarget = false)
@@ -46,7 +189,8 @@ namespace 播放器.Ui
             }
 
             var view = PlaylistLibraryView
-                .Apply(_allPlaylists, _searchBox.Text, _sort, PlaylistUsage.LastUsedUtc)
+                .Apply(_allPlaylists, _searchBox.Text, _sort, PlaylistUsage.LastUsedUtc,
+                    _folderFilter, _tagFilter)
                 .ToList();
 
             if (revealTarget && !string.IsNullOrEmpty(selectName) &&
@@ -54,7 +198,8 @@ namespace 播放器.Ui
             {
                 ResetView();
                 view = PlaylistLibraryView
-                    .Apply(_allPlaylists, _searchBox.Text, _sort, PlaylistUsage.LastUsedUtc)
+                    .Apply(_allPlaylists, _searchBox.Text, _sort, PlaylistUsage.LastUsedUtc,
+                        _folderFilter, _tagFilter)
                     .ToList();
             }
 
@@ -88,6 +233,7 @@ namespace 播放器.Ui
                     row.SubItems.Add(playlist.TrackCount < 0 ? "?" : playlist.TrackCount.ToString());
                     row.SubItems.Add(playlist.ModifiedLocal.ToString("yyyy-MM-dd HH:mm"));
                     row.SubItems.Add(FormatSize(playlist.Size));
+                    row.SubItems.Add(playlist.TagsText);
 
                     _list.Items.Add(row);
                 }
@@ -129,7 +275,7 @@ namespace 播放器.Ui
         private static bool SameName(string? left, string? right) =>
             string.Equals(left, right, StringComparison.CurrentCultureIgnoreCase);
 
-        /// <summary>回到“自定义顺序 + 空搜索”，并同步下拉与落盘偏好。</summary>
+        /// <summary>回到“自定义顺序 + 空搜索 + 全部分组 + 全部标签”，并同步下拉与落盘偏好。</summary>
         private void ResetView()
         {
             _applyingView = true;
@@ -139,6 +285,14 @@ namespace 播放器.Ui
                 _searchBox.Clear();
                 _sort = PlaylistSort.Custom;
                 _sortBox.SelectedIndex = _sortValues.IndexOf(PlaylistSort.Custom);
+
+                _folderFilter = null;
+                _tagFilter = null;
+
+                var allNode = FindFolderNode(null);
+                if (allNode != null) _folderTree.SelectedNode = allNode;
+
+                if (_tagValues.Count > 0) _tagBox.SelectedIndex = 0;
             }
             finally
             {
@@ -149,9 +303,12 @@ namespace 播放器.Ui
         }
 
         private bool CanReorder =>
-            _sort == PlaylistSort.Custom && string.IsNullOrWhiteSpace(_searchBox.Text);
+            _sort == PlaylistSort.Custom &&
+            string.IsNullOrWhiteSpace(_searchBox.Text) &&
+            _folderFilter == null &&
+            _tagFilter == null;
 
-        /// <summary>测试入口：搜索 / 排序时不能拖动。</summary>
+        /// <summary>测试入口：搜索 / 排序 / 分组 / 标签过滤时不能拖动。</summary>
         internal bool CanReorderForTest => CanReorder;
 
         /// <summary>测试入口：当前可见行（按显示顺序）。</summary>
@@ -175,6 +332,73 @@ namespace 播放器.Ui
 
         /// <summary>测试入口：当前排序方式。</summary>
         internal PlaylistSort CurrentSortForTest => _sort;
+
+        /// <summary>测试入口：当前分组筛选；null = 全部，"" = 未分组。</summary>
+        internal string? FolderFilterForTest => _folderFilter;
+
+        /// <summary>测试入口：当前标签筛选；null = 全部。</summary>
+        internal string? TagFilterForTest => _tagFilter;
+
+        /// <summary>测试入口：按 Tag 选分组树节点（走真实 AfterSelect）。</summary>
+        internal bool SelectFolderForTest(string? folder)
+        {
+            var node = FindFolderNode(folder);
+            if (node == null) return false;
+
+            _folderTree.SelectedNode = node;
+            return true;
+        }
+
+        /// <summary>测试入口：按标签名选标签下拉（走真实 SelectedIndexChanged）。</summary>
+        internal bool SelectTagForTest(string? tag)
+        {
+            var index = tag == null
+                ? 0
+                : _tagValues.FindIndex(value =>
+                    string.Equals(value, tag, StringComparison.CurrentCultureIgnoreCase));
+
+            if (index < 0) return false;
+
+            _tagBox.SelectedIndex = index;
+            return true;
+        }
+
+        /// <summary>测试入口：分组树上的文字（按显示顺序，含缩进层级外的全部节点）。</summary>
+        internal IReadOnlyList<string> FolderTreeLabelsForTest
+        {
+            get
+            {
+                var result = new List<string>();
+
+                void Walk(TreeNodeCollection nodes)
+                {
+                    foreach (TreeNode node in nodes)
+                    {
+                        result.Add(node.Text);
+                        Walk(node.Nodes);
+                    }
+                }
+
+                Walk(_folderTree.Nodes);
+                return result;
+            }
+        }
+
+        /// <summary>测试入口：按名字选中若干行（不存在的忽略）。</summary>
+        internal void SelectNamesForTest(params string[] names)
+        {
+            var wanted = new HashSet<string>(names, StringComparer.CurrentCultureIgnoreCase);
+
+            _list.SelectedItems.Clear();
+
+            foreach (ListViewItem row in _list.Items)
+            {
+                if (row.Tag is SavedPlaylist playlist && wanted.Contains(playlist.Name))
+                    row.Selected = true;
+            }
+
+            OnSelectionChanged();
+        }
 
         /// <summary>测试入口：按目标名字重载（走真实的“目标被过滤掉就清视图”路径）。</summary>
         internal void ReloadForTest(string? selectName = null) => Reload(selectName);
@@ -247,6 +471,9 @@ namespace 播放器.Ui
             // 批量重命名要的就是"选了好几份"：一份直接点「重命名…」就够了
             _batchButton.Enabled = count > 1;
 
+            // 整理支持多选：选一份改一份，选几份改几份
+            _organizeButton.Enabled = count > 0;
+
             // 删除支持多选：选中几个就删几个，按钮上直接写出个数
             _deleteButton.Enabled = count > 0;
             _deleteButton.Text = count > 1 ? $"删除选中的 {count} 个" : "删除";
@@ -289,19 +516,42 @@ namespace 播放器.Ui
                     : " · 没有匹配的歌单";
 
                 _detail.Text = $"显示 {_playlists.Count} / 共 {_allPlaylists.Count}{noMatch}"
-                               + (CanReorder ? string.Empty : " · 搜索或非自定义排序时不能拖动")
+                               + DescribeFilters()
+                               + (CanReorder ? string.Empty : " · 搜索、分组 / 标签过滤或非自定义排序时不能拖动")
                                + " · 歌单文件夹：" + PlaylistLibrary.Directory;
                 return;
             }
 
             var count = selected.TrackCount < 0 ? "读不出条目数" : $"{selected.TrackCount} 项";
             var used = PlaylistUsage.LastUsedUtc(selected.Name);
+            var folder = selected.Folder.Length == 0
+                ? PlaylistOrganizer.UnfiledFolderLabel
+                : selected.Folder;
+            var tags = selected.Tags.Count == 0 ? "无" : string.Join("、", selected.Tags);
 
             _detail.Text = $"{selected.Name} · {count} · {selected.ModifiedLocal:yyyy-MM-dd HH:mm}"
                            + $" · {FormatSize(selected.Size)}"
+                           + $" · 分组 {folder} · 标签 {tags}"
                            + (used == null ? string.Empty : $" · 最近使用 {used.Value.ToLocalTime():yyyy-MM-dd HH:mm}")
                            + $" · {selected.FilePath}"
                            + (IsCurrent(selected.Name) ? "　（当前列表对应的歌单）" : string.Empty);
+        }
+
+        private string DescribeFilters()
+        {
+            var parts = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(_searchBox.Text))
+                parts.Add($"搜索「{_searchBox.Text.Trim()}」");
+
+            if (_folderFilter != null)
+                parts.Add("分组 " + (_folderFilter.Length == 0
+                    ? PlaylistOrganizer.UnfiledFolderLabel
+                    : _folderFilter));
+
+            if (_tagFilter != null) parts.Add("标签 " + _tagFilter);
+
+            return parts.Count == 0 ? string.Empty : " · " + string.Join(" · ", parts);
         }
     }
 }

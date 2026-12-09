@@ -23,7 +23,7 @@ namespace 播放器.Ui
     /// </summary>
     internal sealed partial class PlaylistLibraryDialog : Form
     {
-        private const int DesignWidth = 700;
+        private const int DesignWidth = 920;
 
         /// <summary>窗口关掉之后交给主窗体的结果。</summary>
         internal sealed class Selection
@@ -37,7 +37,7 @@ namespace 播放器.Ui
             /// <summary>刚新建的空歌单名；主窗体据此问一句要不要切过去。</summary>
             public string? NewName { get; set; }
 
-            /// <summary>歌单库有没有被改过（新建 / 导入 / 改名 / 删除）。</summary>
+            /// <summary>歌单库有没有被改过（新建 / 导入 / 改名 / 删除 / 整理）。</summary>
             public bool Changed { get; set; }
 
             /// <summary>窗口关闭时"当前歌单"叫什么；被删掉时为 <c>null</c>。</summary>
@@ -54,10 +54,13 @@ namespace 播放器.Ui
         }
 
         private readonly ListView _list = new ListView();
+        private readonly TreeView _folderTree = new TreeView();
         private readonly TextBox _searchBox = new TextBox();
         private readonly ComboBox _sortBox = new ComboBox();
+        private readonly ComboBox _tagBox = new ComboBox();
         private readonly Label _searchLabel = new Label();
         private readonly Label _sortLabel = new Label();
+        private readonly Label _tagLabel = new Label();
         private readonly Label _hint = new Label();
         private readonly Label _detail = new Label();
         private readonly Button _loadButton = new Button();
@@ -65,6 +68,7 @@ namespace 播放器.Ui
         private readonly Button _newButton = new Button();
         private readonly Button _renameButton = new Button();
         private readonly Button _batchButton = new Button();
+        private readonly Button _organizeButton = new Button();
         private readonly Button _deleteButton = new Button();
         private readonly Button _undoDeleteButton = new Button();
         private readonly Button _folderButton = new Button();
@@ -80,6 +84,9 @@ namespace 播放器.Ui
 
         private readonly Font _currentFont;
 
+        /// <summary>当前主题；整理对话框要沿用同一套配色。</summary>
+        private ThemePalette? _palette;
+
         private List<SavedPlaylist> _allPlaylists = new List<SavedPlaylist>();
 
         /// <summary>当前视图（过滤 / 排序之后）；行里的 Tag 指向它。</summary>
@@ -88,9 +95,18 @@ namespace 播放器.Ui
         /// <summary>排序下拉的选项顺序（下标 ↔ 枚举）。</summary>
         private readonly List<PlaylistSort> _sortValues = new List<PlaylistSort>();
 
+        /// <summary>标签下拉的当前选项；第一项是「全部标签」。</summary>
+        private readonly List<string> _tagValues = new List<string>();
+
         private PlaylistSort _sort = PlaylistSort.Custom;
 
-        /// <summary>程序自己在改搜索框 / 下拉时，不要触发“用户又改了一次”的刷新。</summary>
+        /// <summary>null = 全部分组；"" = 未分组；非空 = 该分组及其后代。</summary>
+        private string? _folderFilter;
+
+        /// <summary>null = 全部标签；非空 = 精确匹配这个标签。</summary>
+        private string? _tagFilter;
+
+        /// <summary>程序自己在改搜索框 / 下拉 / 分组树时，不要触发“用户又改了一次”的刷新。</summary>
         private bool _applyingView;
 
         /// <summary>上一次操作的说明（导入结果之类），选中别的歌单时清掉。</summary>
@@ -165,11 +181,25 @@ namespace 播放器.Ui
 
         private void ApplyPalette(ThemePalette palette)
         {
+            _palette = palette;
+
             BackColor = palette.WindowBack;
             ForeColor = palette.ListFore;
 
             _list.BackColor = palette.ListBack;
             _list.ForeColor = palette.ListFore;
+
+            _folderTree.BackColor = palette.ListBack;
+            _folderTree.ForeColor = palette.ListFore;
+
+            _searchBox.BackColor = palette.ListBack;
+            _searchBox.ForeColor = palette.ListFore;
+
+            _sortBox.BackColor = palette.MenuBack;
+            _sortBox.ForeColor = palette.MenuFore;
+
+            _tagBox.BackColor = palette.MenuBack;
+            _tagBox.ForeColor = palette.MenuFore;
 
             foreach (Control control in Controls)
             {

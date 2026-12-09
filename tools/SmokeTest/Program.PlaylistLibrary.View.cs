@@ -32,6 +32,14 @@ namespace SmokeTest
                 Make("Beta", 5, 500, 4)
             };
 
+            list[0].Folder = "电影";
+            list[0].Tags = new[] { "收藏" };
+            list[1].Folder = "电影/原声";
+            list[1].Tags = new[] { "OST", "收藏" };
+            list[2].Folder = string.Empty;
+            list[2].Tags = new[] { "工作" };
+            list[3].Folder = "音乐";
+
             // ---- 过滤：大小写、空格、多关键字与关系、空查询 ----
             var filtered = PlaylistLibraryView.Filter(list, "  歌单   2  ");
 
@@ -58,6 +66,37 @@ namespace SmokeTest
                 PlaylistLibraryView.Filter(list, null).Count != list.Count)
             {
                 Log(17, "歌单视图：空查询没有返回全部");
+                return false;
+            }
+
+            // ---- 分组 / 标签：过滤、后代、未分组、标签匹配、计数 ----
+            if (PlaylistLibraryView.Filter(list, null, "电影").Count != 2 ||
+                PlaylistLibraryView.Filter(list, null, "电影/原声").Count != 1 ||
+                PlaylistLibraryView.Filter(list, null, string.Empty).Count != 1 ||
+                PlaylistLibraryView.Filter(list, null, null, "收藏").Count != 2 ||
+                PlaylistLibraryView.Filter(list, "电影", "电影", "收藏").Count != 2)
+            {
+                Log(17, "歌单视图：分组 / 标签 / 后代过滤不对");
+                return false;
+            }
+
+            if (PlaylistLibraryView.Filter(list, "收藏").Count != 2 ||
+                PlaylistLibraryView.Filter(list, "工作").Count != 1 ||
+                PlaylistLibraryView.Filter(list, "原声 收藏").Count != 1)
+            {
+                Log(17, "歌单视图：搜索没有匹配标签或分组");
+                return false;
+            }
+
+            var counts = PlaylistLibraryView.FolderCounts(list);
+
+            if (counts.Count != 3 ||
+                counts[0].Path != "电影" || counts[0].Count != 2 ||
+                counts[1].Path != "音乐" || counts[1].Count != 1 ||
+                counts[2].Path != "电影/原声" || counts[2].Count != 1 ||
+                PlaylistLibraryView.CountUnfiled(list) != 1)
+            {
+                Log(17, "歌单视图：分组计数（父分组含后代 / 未分组）不对");
                 return false;
             }
 
@@ -279,6 +318,19 @@ namespace SmokeTest
                 PlaylistLibrary.Save("视图 10", media.Select(path => new PlaylistItem(path)).ToList());
                 PlaylistLibrary.Save("视图 Alpha", media.Take(3).Select(path => new PlaylistItem(path)).ToList());
 
+                PlaylistOrganizer.ResetForTest();
+
+                if (!PlaylistOrganizer.UpdateMany(new[]
+                    {
+                        new PlaylistOrganization("视图 2", "电影", new[] { "收藏" }),
+                        new PlaylistOrganization("视图 10", "电影/原声", new[] { "OST", "收藏" }),
+                        new PlaylistOrganization("视图 Alpha", "", new[] { "工作" })
+                    }, out var organizeError))
+                {
+                    Log(17, "歌单视图窗口：准备分组 / 标签失败：" + organizeError);
+                    return false;
+                }
+
                 PlaylistUsage.ResetForTest();
 
                 using (var dialog = new PlaylistLibraryDialog(null))
@@ -290,16 +342,32 @@ namespace SmokeTest
 
                     var list = dialog.Controls.OfType<ListView>().FirstOrDefault();
 
-                    if (list == null || list.Columns.Count != 4 ||
-                        list.Columns[3].Text != "大小")
+                    if (list == null || list.Columns.Count != 5 ||
+                        list.Columns[3].Text != "大小" ||
+                        list.Columns[4].Text != "标签")
                     {
-                        Log(17, "歌单视图窗口：没有「大小」列，或列数不对");
+                        Log(17, "歌单视图窗口：没有「大小」/「标签」列，或列数不对");
                         return false;
                     }
 
-                    if (dialog.CurrentSortForTest != PlaylistSort.Custom)
+                    if (dialog.FolderFilterForTest != null || dialog.TagFilterForTest != null ||
+                        dialog.CurrentSortForTest != PlaylistSort.Custom)
                     {
-                        Log(17, "歌单视图窗口：默认不是自定义顺序");
+                        Log(17, "歌单视图窗口：默认不是全部 / 全部标签 / 自定义顺序");
+                        return false;
+                    }
+
+                    var treeLabels = dialog.FolderTreeLabelsForTest;
+                    var allNow = PlaylistLibrary.List();
+                    var unfiledNow = PlaylistLibraryView.CountUnfiled(allNow);
+
+                    if (!treeLabels.Contains($"全部歌单（{allNow.Count}）") ||
+                        !treeLabels.Contains($"未分组（{unfiledNow}）") ||
+                        !treeLabels.Contains("电影（2）") ||
+                        !treeLabels.Contains("原声（1）"))
+                    {
+                        Log(17, "歌单视图窗口：分组树节点或计数不对（"
+                                + string.Join(" / ", treeLabels) + "）");
                         return false;
                     }
 
@@ -330,6 +398,88 @@ namespace SmokeTest
                     if (dialog.VisibleNamesForTest.Count != 0)
                     {
                         Log(17, "歌单视图窗口：无匹配时列表没空");
+                        return false;
+                    }
+
+                    // ---- 分组 / 标签过滤与拖动守卫 ----
+                    dialog.SearchForTest(string.Empty);
+                    PumpMessages(120);
+
+                    if (!dialog.SelectFolderForTest("电影") ||
+                        dialog.VisibleNamesForTest.Count != 2 ||
+                        dialog.CanReorderForTest)
+                    {
+                        Log(17, "歌单视图窗口：选「电影」分组没有筛出 2 份，或仍允许拖动");
+                        return false;
+                    }
+
+                    if (!dialog.SelectTagForTest("收藏") ||
+                        dialog.VisibleNamesForTest.Count != 2)
+                    {
+                        Log(17, "歌单视图窗口：分组 + 标签组合过滤不对");
+                        return false;
+                    }
+
+                    if (!dialog.SelectTagForTest("OST") ||
+                        dialog.VisibleNamesForTest.Count != 1 ||
+                        dialog.VisibleNamesForTest[0] != "视图 10")
+                    {
+                        Log(17, "歌单视图窗口：标签筛选没有缩到唯一一份");
+                        return false;
+                    }
+
+                    if (!dialog.SelectFolderForTest(string.Empty) ||
+                        dialog.VisibleNamesForTest.Count != 0)
+                    {
+                        Log(17, "歌单视图窗口：「未分组」与标签组合时不该有行");
+                        return false;
+                    }
+
+                    // 只按标签过滤（分组回全部）时也必须禁止拖动。
+                    if (!dialog.SelectFolderForTest(null) ||
+                        !dialog.SelectTagForTest("收藏") ||
+                        dialog.VisibleNamesForTest.Count != 2 ||
+                        dialog.CanReorderForTest)
+                    {
+                        Log(17, "歌单视图窗口：只按标签过滤时行数 / 拖动守卫不对");
+                        return false;
+                    }
+
+                    if (!dialog.SelectFolderForTest(null) || !dialog.SelectTagForTest(null) ||
+                        !dialog.CanReorderForTest)
+                    {
+                        Log(17, "歌单视图窗口：清掉分组 / 标签之后没有回到全部可拖动");
+                        return false;
+                    }
+
+                    // 搜索也能按标签匹配
+                    dialog.SearchForTest("收藏");
+                    PumpMessages(120);
+
+                    if (dialog.VisibleNamesForTest.Count != 2)
+                    {
+                        Log(17, "歌单视图窗口：搜索没有匹配标签");
+                        return false;
+                    }
+
+                    dialog.SearchForTest(string.Empty);
+                    PumpMessages(120);
+
+                    // 目标被分组藏起来时，Reload(target) 要清掉分组 / 标签并选中目标。
+                    if (!dialog.SelectFolderForTest("电影"))
+                    {
+                        Log(17, "歌单视图窗口：准备按分组藏目标失败");
+                        return false;
+                    }
+
+                    dialog.ReloadForTest("视图 Alpha");
+                    PumpMessages(120);
+
+                    if (dialog.FolderFilterForTest != null ||
+                        !dialog.VisibleNamesForTest.Contains("视图 Alpha") ||
+                        !dialog.CanReorderForTest)
+                    {
+                        Log(17, "歌单视图窗口：目标被分组藏起来时没有自动揭示 / 清掉分组");
                         return false;
                     }
 
@@ -380,10 +530,48 @@ namespace SmokeTest
                         return false;
                     }
 
-                    var row = list.Items.Cast<ListViewItem>().First();
-                    if (row.SubItems.Count < 4 || row.SubItems[3].Text.Length == 0)
+                    var row = FindRow(list, "视图 2");
+                    if (row == null || row.SubItems.Count < 5 ||
+                        row.SubItems[3].Text.Length == 0 ||
+                        row.SubItems[4].Text.Length == 0)
                     {
-                        Log(17, "歌单视图窗口：大小列没有值");
+                        Log(17, "歌单视图窗口：大小 / 标签列没有值");
+                        return false;
+                    }
+
+                    // ---- 批量整理：只改勾选项，目标不丢 ----
+                    dialog.SelectNamesForTest("视图 2", "视图 10");
+
+                    if (!dialog.OrganizeSelectedForTest(
+                            "新组", new[] { "一起" }, changeFolder: true, changeTags: true) ||
+                        PlaylistOrganizer.FolderOf("视图 2") != "新组" ||
+                        PlaylistOrganizer.FolderOf("视图 10") != "新组" ||
+                        PlaylistOrganizer.TagsOf("视图 10").FirstOrDefault() != "一起")
+                    {
+                        Log(17, "歌单视图窗口：批量整理没有把分组 / 标签改到两份歌单上");
+                        return false;
+                    }
+
+                    // 只改分组：每份原来的标签不动
+                    if (!dialog.OrganizeSelectedForTest(
+                            "新组/子", Array.Empty<string>(),
+                            changeFolder: true, changeTags: false) ||
+                        PlaylistOrganizer.TagsOf("视图 2").FirstOrDefault() != "一起")
+                    {
+                        Log(17, "歌单视图窗口：只改分组时把标签也改掉了");
+                        return false;
+                    }
+
+                    // 只改标签：分组不动
+                    dialog.SelectNamesForTest("视图 10");
+
+                    if (!dialog.OrganizeSelectedForTest(
+                            string.Empty, new[] { "只标签" },
+                            changeFolder: false, changeTags: true) ||
+                        PlaylistOrganizer.FolderOf("视图 10") != "新组/子" ||
+                        PlaylistOrganizer.TagsOf("视图 10").FirstOrDefault() != "只标签")
+                    {
+                        Log(17, "歌单视图窗口：只改标签时把分组也改掉了");
                         return false;
                     }
 
@@ -408,9 +596,10 @@ namespace SmokeTest
                     reopened.Close();
                 }
 
-                Log(17, "歌单视图窗口正常：搜索（多关键字 / 大小写 / Esc 清空）、名称与曲目数排序、"
-                        + "大小列、过滤或非自定义顺序时禁止拖动、目标被过滤掉时自动清视图并选中、"
-                        + "排序跨窗口保留且搜索不保留");
+                Log(17, "歌单视图窗口正常：搜索（多关键字 / 大小写 / 分组 / 标签）、名称与曲目数排序、"
+                        + "大小与标签列、分组树计数、分组 / 标签 / 搜索组合过滤、"
+                        + "过滤或非自定义顺序时禁止拖动、目标被过滤掉时自动清视图并选中、"
+                        + "批量整理只改勾选项、排序跨窗口保留且搜索 / 分组 / 标签不保留");
 
                 return true;
             }
@@ -422,6 +611,7 @@ namespace SmokeTest
             finally
             {
                 PlaylistUsage.ResetForTest();
+                PlaylistOrganizer.ResetForTest();
 
                 foreach (var name in new[] { "视图 2", "视图 10", "视图 Alpha" })
                     PlaylistLibrary.Delete(name, out _);

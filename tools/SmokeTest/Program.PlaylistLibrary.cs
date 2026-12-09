@@ -34,6 +34,8 @@ namespace SmokeTest
                 if (!CheckPlaylistLibraryRules()) return false;
                 if (!CheckPlaylistLibraryState()) return false;
                 if (!CheckPlaylistLibraryFiles(root, media)) return false;
+                if (!CheckPlaylistOrganizer(media)) return false;
+                if (!CheckPlaylistOrganizeDialog()) return false;
                 if (!CheckPlaylistLibraryViewCore()) return false;
                 if (!CheckPlaylistLibraryInMainForm(media)) return false;
 
@@ -78,6 +80,7 @@ namespace SmokeTest
                     + "回收站落盘（30 天 / 100 条、重启后仍能恢复、写不进回收站就拒绝删除）、"
                     + "覆盖保存前的历史版（原始字节 / 20 版 90 天 / 恢复前先留当前版 / 写不进去就拒绝覆盖）、"
                     + "搜索 / 排序 / 大小列 / 最近使用（搜索不落盘、排序保留、过滤或排序时禁止拖动）、"
+                    + "分组 / 标签（虚拟分组树 / 标签列 / 整理 / 改名删除恢复跟着走）、"
                     + "关闭前询问（保存 / 不保存 / 取消）、"
                     + "会话草稿异常恢复与「载入上次退出时的列表」");
             return true;
@@ -204,9 +207,10 @@ namespace SmokeTest
                     !buttons.Any(b => b.Text.Contains("新建", StringComparison.Ordinal)) ||
                     !buttons.Any(b => b.Text.Contains("重命名", StringComparison.Ordinal)) ||
                     !buttons.Any(b => b.Text.Contains("批量重命名", StringComparison.Ordinal)) ||
+                    !buttons.Any(b => b.Text.Contains("整理", StringComparison.Ordinal)) ||
                     !buttons.Any(b => b.Text.Contains("删除", StringComparison.Ordinal)))
                 {
-                    Log(17, "歌单窗口检查：载入 / 追加 / 新建 / 重命名 / 批量重命名 / 删除 里有缺的");
+                    Log(17, "歌单窗口检查：载入 / 追加 / 新建 / 重命名 / 批量重命名 / 整理 / 删除 里有缺的");
                     return false;
                 }
 

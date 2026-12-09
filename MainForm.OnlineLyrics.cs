@@ -41,6 +41,8 @@ namespace 播放器
 
         private const string OnlineLookupChooseTag = "online-lookup-choose";
 
+        private const string OnlineLookupSearchTag = "online-lookup-search";
+
         private const string OnlineLookupUseLocalTag = "online-lookup-use-local";
 
         private const string OnlineLookupUseLocalCoverTag = "online-lookup-use-local-cover";
@@ -78,6 +80,7 @@ namespace 播放器
         private ToolStripMenuItem? _menuOnlineLookupLyrics;
         private ToolStripMenuItem? _menuOnlineLookupCover;
         private ToolStripMenuItem? _menuOnlineLookupChoose;
+        private ToolStripMenuItem? _menuOnlineLookupSearch;
         private ToolStripMenuItem? _menuOnlineLookupUseLocal;
         private ToolStripMenuItem? _menuOnlineLookupUseLocalCover;
         private ToolStripMenuItem? _menuOnlineLookupRelookup;
@@ -88,6 +91,9 @@ namespace 播放器
 
         /// <summary>只读入口：候选手选项（给冒烟测试用）。</summary>
         internal ToolStripMenuItem? MenuOnlineLookupChoose => _menuOnlineLookupChoose;
+
+        /// <summary>只读入口：按歌名 / 歌手搜索（给冒烟测试用）。</summary>
+        internal ToolStripMenuItem? MenuOnlineLookupSearch => _menuOnlineLookupSearch;
 
         /// <summary>只读入口：改回本地歌词（给冒烟测试用）。</summary>
         internal ToolStripMenuItem? MenuOnlineLookupUseLocal => _menuOnlineLookupUseLocal;
@@ -126,6 +132,15 @@ namespace 播放器
                 ToolTipText = "自动挑的那条不对时，从服务端返回的候选里自己选；可只换歌词或只换封面"
             };
             _menuOnlineLookupChoose.Click += (s, e) => _ = ChooseOnlineCandidateAsync();
+
+            // 1.40.0：标签里的曲名 / 歌手不对时，改一改再搜（仍按手选缓存）。
+            _menuOnlineLookupSearch = new ToolStripMenuItem("按歌名 / 歌手搜索…")
+            {
+                Name = "menuOnlineLookupSearch",
+                Tag = OnlineLookupSearchTag,
+                ToolTipText = "标签里的曲名 / 歌手不对时，改一改再搜；选中结果仍按手选缓存"
+            };
+            _menuOnlineLookupSearch.Click += (s, e) => _ = SearchOnlineCandidateByQueryAsync();
 
             // 1.38.0：手选歌词会压过本地；这里给一条改回本地的路。
             _menuOnlineLookupUseLocal = new ToolStripMenuItem("改回本地歌词")
@@ -172,6 +187,7 @@ namespace 播放器
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupLyrics);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupCover);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupChoose);
+            _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupSearch);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupUseLocal);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupUseLocalCover);
             _menuOnlineLookup.DropDownItems.Add(_menuOnlineLookupRelookup);
@@ -219,6 +235,7 @@ namespace 播放器
             if (_menuOnlineLookupLyrics != null) _menuOnlineLookupLyrics.Enabled = canLookup;
             if (_menuOnlineLookupCover != null) _menuOnlineLookupCover.Enabled = canLookup;
             if (_menuOnlineLookupChoose != null) _menuOnlineLookupChoose.Enabled = canLookup;
+            if (_menuOnlineLookupSearch != null) _menuOnlineLookupSearch.Enabled = canLookup;
             if (_menuOnlineLookupRelookup != null) _menuOnlineLookupRelookup.Enabled = canLookup;
 
             if (_menuOnlineLookupUseLocal != null)
@@ -414,7 +431,83 @@ namespace 播放器
 
             var request = BuildOnlineLookupRequest(path, _track.Tags);
 
-            SetStatus("正在从 LrcApi 搜索候选…");
+            await RunOnlineCandidateSearchAsync(
+                path, request, "正在从 LrcApi 搜索候选…", endpoint);
+        }
+
+        /// <summary>
+        /// 「按歌名 / 歌手搜索…」（1.40.0）：先让用户改查询，再走与候选入口相同的搜索 / 选择 / 应用。
+        /// <para>只改这一次搜索用的词；不改文件标签、不写查询历史。</para>
+        /// </summary>
+        private async Task SearchOnlineCandidateByQueryAsync()
+        {
+            try
+            {
+                await SearchOnlineCandidateByQueryCoreAsync();
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) SetStatus("在线候选搜索失败：" + ex.Message);
+            }
+        }
+
+        private async Task SearchOnlineCandidateByQueryCoreAsync()
+        {
+            if (!TryGetOnlineCandidatePath(out var path)) return;
+
+            var endpoint = CurrentOnlineEndpoint();
+
+            if (!endpoint.IsConfigured)
+            {
+                SetStatus("先填一个 LrcApi 服务地址，才能手动搜索（视图 → 在线歌词与封面 → 服务地址…）");
+                return;
+            }
+
+            var fallbackTitle = Path.GetFileNameWithoutExtension(path);
+            var defaults = OnlineSearchQuery.FromTags(
+                _track.Tags.Title, _track.Tags.Album, _track.Tags.Artist, fallbackTitle);
+
+            var query = OnlineSearchDialog.Show(
+                this, _palette, defaults.Title, defaults.Album, defaults.Artist);
+
+            if (query == null)
+            {
+                SetStatus("已取消搜索，在线歌词与封面没有变");
+                return;
+            }
+
+            if (IsDisposed || !IsHandleCreated) return;
+
+            if (!string.Equals(path, _track.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                SetStatus("已经切到别的曲目，这次搜索作废");
+                return;
+            }
+
+            var request = new OnlineLookupRequest(
+                path,
+                query.Title,
+                query.Album,
+                query.Artist,
+                lyrics: true,
+                cover: true,
+                silent: false);
+
+            await RunOnlineCandidateSearchAsync(
+                path, request, $"正在按「{query.Describe}」搜索 LrcApi 候选…", endpoint);
+        }
+
+        /// <summary>
+        /// 候选搜索的共用流程：搜索、成功/失败说明、排名、候选窗口、应用。
+        /// 自动候选入口和手动查询入口只有 <paramref name="request"/> 与状态文案不同。
+        /// </summary>
+        private async Task RunOnlineCandidateSearchAsync(
+            string path,
+            OnlineLookupRequest request,
+            string searchingStatus,
+            LrcApi.Endpoint endpoint)
+        {
+            SetStatus(searchingStatus);
 
             LrcApi.Result<IReadOnlyList<LyricHit>> result;
 
@@ -454,7 +547,7 @@ namespace 播放器
 
             if (ranked.Count == 0)
             {
-                SetStatus("LrcApi 没有返回可用的歌词 / 封面候选");
+                SetStatus($"按「{DescribeRequest(request)}」没有返回可用的歌词 / 封面候选");
                 return;
             }
 
@@ -479,6 +572,16 @@ namespace 播放器
 
             await ApplyOnlineCandidateAsync(
                 path, choice.Hit, choice.UseLyrics, choice.UseCover, endpoint);
+        }
+
+        private static string DescribeRequest(OnlineLookupRequest request)
+        {
+            var parts = new[] { request.Title, request.Album, request.Artist }
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value!.Trim())
+                .ToList();
+
+            return parts.Count == 0 ? "未填写" : string.Join(" / ", parts);
         }
 
         /// <summary>
@@ -719,6 +822,10 @@ namespace 播放器
                 .Count(line => !string.IsNullOrWhiteSpace(line));
         }
 
+        /// <summary>冒烟测试入口：当前曲目能不能做在线歌词 / 封面查询（含视频 / 空列表判定）。</summary>
+        internal bool TryGetOnlineCandidatePathForTest(out string path) =>
+            TryGetOnlineCandidatePath(out path);
+
         /// <summary>冒烟测试入口：按当前曲目搜索候选（不弹模态窗口）。</summary>
         internal Task<LrcApi.Result<IReadOnlyList<LyricHit>>> SearchOnlineCandidatesForTest()
         {
@@ -727,6 +834,24 @@ namespace 播放器
 
             return _online.SearchCandidatesAsync(
                 BuildOnlineLookupRequest(path, _track.Tags), CurrentOnlineEndpoint());
+        }
+
+        /// <summary>冒烟测试入口：按指定的手动查询搜索候选（不弹查询 / 候选窗口）。</summary>
+        internal Task<LrcApi.Result<IReadOnlyList<LyricHit>>> SearchOnlineCandidatesForQueryForTest(
+            OnlineSearchQuery query)
+        {
+            if (!TryGetOnlineCandidatePath(out var path))
+                return Task.FromResult(LrcApi.Result<IReadOnlyList<LyricHit>>.Fail("当前没有可查询的本地曲目"));
+
+            if (query == null || !query.IsUsable)
+                return Task.FromResult(
+                    LrcApi.Result<IReadOnlyList<LyricHit>>.Fail("曲名、歌手、专辑至少要填一项。"));
+
+            var request = new OnlineLookupRequest(
+                path, query.Title, query.Album, query.Artist,
+                lyrics: true, cover: true, silent: false);
+
+            return _online.SearchCandidatesAsync(request, CurrentOnlineEndpoint());
         }
 
         /// <summary>冒烟测试入口：直接应用一条候选（不走候选窗口）。</summary>

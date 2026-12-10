@@ -69,6 +69,17 @@
 - 真实鼠标与高 DPI 外观仍只能人工验收；真实接口可能受网络 / 平台限制而失败，测试如实报告。
 - 桌面快捷方式被卸载器删除、重装重新创建，LNK 哈希与旧文件不同（见上）。
 
+### 发行（2026-12-10）
+
+- 标签 `v1.41.0`（tag 对象 `d7c7ef9685a427f3217689a9af1e15cdda19bddf`）→ 提交
+  `956e13f157ca436c4f2f990ab5d18a27a6006d0b`（实现提交 `558d01d`）。
+- Release <https://github.com/non266/local-player/releases/tag/v1.41.0> id `476679530`，
+  **Latest**、非 draft / 非 prerelease，2 个资产；`published_at` `2026-12-10T13:03:21Z`；
+  标题「1.41.0：Meting 在线音乐（单曲 / 歌单 → 播放列表）」。
+- 服务端 `digest` 与本地一致；匿名 `Range` 两个都是 **206**（2048 B），
+  `Content-Range` 总大小 62,284,546 / 100,211,397；首 2048 字节与本地一致。
+- 发行资产只有 ASCII 名的 setup / portable zip；`artifacts\` 没有上传。
+
 ## [1.40.0] - 2026-12-09
 
 > 2026-12-09 实现与验收；本轮**不打包、不建 tag、不建 Release**。

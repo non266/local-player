@@ -124,10 +124,10 @@ namespace 播放器.Core
                 return result;
             }
 
-            List<string> all;
+            List<PlaylistFile.Entry> all;
             try
             {
-                all = PlaylistFile.ReadPaths(path);
+                all = PlaylistFile.ReadEntries(path);
             }
             catch (Exception ex)
             {
@@ -139,7 +139,14 @@ namespace 播放器.Core
 
             foreach (var entry in all)
             {
-                if (MediaFormats.IsOpenable(entry)) result.Tracks.Add(entry);
+                if (!MediaFormats.IsOpenable(entry.Path)) continue;
+
+                result.Tracks.Add(entry.Path);
+
+                // 1.41.0：只给网络流 / 光盘恢复 m3u 标题；本地文件仍按当前文件名显示，
+                // 免得旧歌单里的旧标题盖住用户改名后的文件。
+                var title = MediaFormats.IsLocationUri(entry.Path) ? entry.Title : null;
+                result.Items.Add(new PlaylistItem(entry.Path, title, null));
             }
 
             result.Missing = result.Total - result.Tracks.Count;

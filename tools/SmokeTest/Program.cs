@@ -18,7 +18,7 @@ namespace SmokeTest
     /// </summary>
     internal static partial class Program
     {
-        private const int StepCount = 40;
+        private const int StepCount = 41;
 
         /// <summary>一步检查：名字用于筛选，<c>Needs</c> 声明它依赖的前置检查。</summary>
         private sealed class SmokeStep
@@ -134,7 +134,8 @@ namespace SmokeTest
                 new SmokeStep("数据目录与便携模式", TestDataDirectory),
                 new SmokeStep("文件页缩略图性能", TestFileBrowserThumbnailPerformance),
                 new SmokeStep("播放列表多选", TestPlaylistMultiSelect),
-                new SmokeStep("播放列表整批移动与撤销", TestPlaylistBatchEditing)
+                new SmokeStep("播放列表整批移动与撤销", TestPlaylistBatchEditing),
+                new SmokeStep("Meting 在线音乐", TestMeting)
             };
 
             var selected = SelectSteps(steps, filter);

@@ -76,6 +76,71 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 添加一个已经带显示标题 / 歌手的条目（1.41.0，Meting 用）。
+        /// <para>只给内部调用：标题不是持久化字段，路径仍然是唯一的索引键。</para>
+        /// </summary>
+        internal int Add(PlaylistItem item)
+        {
+            if (item == null) throw new ArgumentNullException(nameof(item));
+
+            item.AddedOrder = _nextOrder++;
+            _items.Add(item);
+            RememberFirst(item.FilePath, _items.Count - 1);
+            OnContentChanged();
+
+            return _items.Count - 1;
+        }
+
+        /// <summary>
+        /// 批量添加带标题的条目（1.41.0）。整批只触发一次
+        /// <see cref="ContentChanged"/>；标题 / 歌手跟着对象走。
+        /// </summary>
+        internal IReadOnlyList<int> AddRange(IEnumerable<PlaylistItem> items)
+        {
+            var added = new List<int>();
+
+            if (items != null)
+            {
+                foreach (var item in items)
+                {
+                    if (item == null || string.IsNullOrWhiteSpace(item.FilePath)) continue;
+
+                    item.AddedOrder = _nextOrder++;
+                    _items.Add(item);
+                    added.Add(_items.Count - 1);
+                    RememberFirst(item.FilePath, _items.Count - 1);
+                }
+            }
+
+            if (added.Count > 0) OnContentChanged();
+            return added;
+        }
+
+        /// <summary>
+        /// 批量添加带标题的条目并跳过已存在的路径（1.41.0）。
+        /// 同一批内重复的路径也只保留第一次出现的那一项。
+        /// </summary>
+        internal IReadOnlyList<int> AddRangeDistinct(IEnumerable<PlaylistItem> items)
+        {
+            var batch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var fresh = new List<PlaylistItem>();
+
+            if (items != null)
+            {
+                foreach (var item in items)
+                {
+                    if (item == null || string.IsNullOrWhiteSpace(item.FilePath)) continue;
+                    if (_indexByPath.ContainsKey(item.FilePath)) continue;
+                    if (!batch.Add(item.FilePath)) continue;
+
+                    fresh.Add(item);
+                }
+            }
+
+            return AddRange(fresh);
+        }
+
+        /// <summary>
         /// 批量添加，返回新增条目的索引列表。整批只触发一次
         /// <see cref="ContentChanged"/>（随后触发一次 <see cref="Changed"/>）。
         /// <para>

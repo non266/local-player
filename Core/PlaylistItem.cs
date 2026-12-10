@@ -8,13 +8,37 @@ namespace 播放器.Core
     /// </summary>
     public sealed class PlaylistItem
     {
+        private readonly string? _title;
+        private readonly string? _artist;
+
         public PlaylistItem(string filePath)
+            : this(filePath, null, null)
+        {
+        }
+
+        /// <summary>
+        /// 带显示标题 / 歌手的条目（1.41.0，Meting 在线音乐用）。
+        /// <para>
+        /// 标题只用于显示与写 m3u 的 <c>#EXTINF</c>，不改路径；本地文件仍传 <c>null</c>，
+        /// 保持"按文件名显示"的老行为。m3u 里只有组合标题，重新载入时歌手可能为空。
+        /// </para>
+        /// </summary>
+        internal PlaylistItem(string filePath, string? title, string? artist)
         {
             FilePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
+
+            _title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+            _artist = string.IsNullOrWhiteSpace(artist) ? null : artist.Trim();
         }
 
         /// <summary>本地绝对路径或网络流地址。</summary>
         public string FilePath { get; }
+
+        /// <summary>显示标题（1.41.0 起网络条目可以自带）；本地文件为 <c>null</c>。</summary>
+        public string? Title => _title;
+
+        /// <summary>显示歌手（1.41.0 起网络条目可以自带）；未知时为 <c>null</c>。</summary>
+        public string? Artist => _artist;
 
         /// <summary>加入列表时的序号。排序之后仍然保留，用于"恢复原始顺序"。</summary>
         public int AddedOrder { get; set; }
@@ -55,6 +79,13 @@ namespace 播放器.Core
         {
             get
             {
+                if (!string.IsNullOrWhiteSpace(_title))
+                {
+                    return string.IsNullOrWhiteSpace(_artist)
+                        ? _title!
+                        : _title + " - " + _artist;
+                }
+
                 var name = FileName;
                 var ext = Path.GetExtension(name);
                 return string.IsNullOrEmpty(ext) ? name : name.Substring(0, name.Length - ext.Length);

@@ -368,6 +368,17 @@ Assert-Absent "README.md" $readme "手选只锁歌词" "1.39.0 起手选封面�
 Assert-Absent "docs\介绍.md" $intro "手选只锁歌词" "1.39.0 起手选封面也锁定，旧口径不能留着"
 Assert-Absent "docs\参考手册.md" $reference "不锁封面" "1.39.0 起手选封面也锁定，旧口径不能留着"
 
+# 1.41.0：Meting 在线音乐（单曲 / 歌单 -> 播放列表）。
+Assert-Contains "README.md" $readme "Meting 在线音乐（1.41.0）" "README 要写 Meting 在线音乐"
+Assert-Contains "README.md" $readme "从 Meting 获取在线音乐" "README 要写 Meting 菜单入口"
+Assert-Contains "docs\介绍.md" $intro "Meting 在线音乐（1.41.0）" "介绍要写 Meting 在线音乐"
+Assert-Contains "docs\参考手册.md" $reference "Meting 在线音乐（1.41.0）" "参考手册要写 Meting"
+Assert-Contains "docs\参考手册.md" $reference "从 Meting 获取在线音乐" "参考手册要写 Meting 菜单入口"
+Assert-Contains "CHANGELOG.md" $changelog "Meting 在线音乐" "CHANGELOG 要写 Meting"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "Meting 在线音乐（1.41.0）" "ARCHITECTURE 要写 Meting"
+Assert-Absent "README.md" $readme "Meting 默认填测试地址" "服务地址默认空；测试地址由窗口按钮填入"
+Assert-Absent "docs\参考手册.md" $reference "下载 Meting 音频" "Meting 只加播放地址，不下载音频"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

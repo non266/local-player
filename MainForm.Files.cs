@@ -182,13 +182,23 @@ namespace 播放器
         /// </summary>
         internal bool LoadPlaylistFromFile(string path, bool replace)
         {
-            var files = PlaylistFile.Load(path);
+            var entries = PlaylistFile.LoadEntries(path);
 
-            if (files.Count == 0)
+            if (entries.Count == 0)
             {
                 SetStatus($"这个 m3u 里没有找到可用的媒体文件：{path}");
                 return false;
             }
+
+            // 1.41.0：网络流条目恢复 m3u 的 #EXTINF 标题；本地文件仍按文件名。
+            var items = entries
+                .Select(entry => new PlaylistItem(
+                    entry.Path,
+                    MediaFormats.IsLocationUri(entry.Path) ? entry.Title : null,
+                    null))
+                .ToList();
+
+            var files = entries.Select(entry => entry.Path).ToList();
 
             // 先问再动列表：回答"取消"时磁盘上的东西一个都没少
             if (replace && !ConfirmReplacePlaylist(Path.GetFileName(path))) return false;
@@ -199,7 +209,7 @@ namespace 播放器
             {
                 // 追加是刻意不去重的：同一个文件在列表里出现两次是合法的用法
                 // （同一段听两遍），要合并得用歌单窗口里的「追加」（那边会去重）。
-                _playlist.AddRange(files);
+                _playlist.AddRange(items);
                 _scanner.Enqueue(files);
 
                 SetStatus($"已从这个 m3u 追加 {files.Count} 项（当前共 {_playlist.Count} 项）：{path}");
@@ -212,7 +222,7 @@ namespace 播放器
             _scanner.ClearPending();
 
             _playlist.Clear();
-            _playlist.AddRange(files);
+            _playlist.AddRange(items);
 
             // 文件里的顺序就是用户存的顺序，载入后按它显示（与载入歌单一致）
             ResetSortToAddedOrder();

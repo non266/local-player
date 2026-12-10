@@ -85,6 +85,17 @@ namespace 播放器.Core
         public string LrcApiBaseUrl { get; set; } = string.Empty;
 
         /// <summary>
+        /// Meting API 服务地址（1.41.0），默认留空。
+        /// <para>
+        /// 和 LrcApi 同一个规矩：程序不替用户挑第三方服务。测试用地址写在
+        /// <see cref="Meting.TestBaseUrl"/>，由「从 Meting 获取…」窗口里的按钮填入；
+        /// 只有用户点「获取并加入」才会联网。
+        /// </para>
+        /// <para>不是凭据，按普通明文保存；地址里不允许账号口令（见 <see cref="Meting.LooksLikeBaseUrl"/>）。</para>
+        /// </summary>
+        public string MetingBaseUrl { get; set; } = string.Empty;
+
+        /// <summary>
         /// LrcAPI 的鉴权密钥（可选，同样手动填）。
         /// <para>
         /// 服务端开了鉴权就必须填，否则封面接口会返回 401；
@@ -656,6 +667,9 @@ namespace 播放器.Core
                 // 这里不会替用户填一个默认服务地址
                 parsed.LrcApiBaseUrl = LrcApi.NormalizeBaseUrl(parsed.LrcApiBaseUrl);
                 parsed.LrcApiToken = LrcApi.NormalizeToken(parsed.LrcApiToken) ?? string.Empty;
+
+                // Meting 也只在用户点「获取并加入」时才联网；地址同样不替用户挑。
+                parsed.MetingBaseUrl = Meting.NormalizeBaseUrl(parsed.MetingBaseUrl);
 
                 settings = parsed;
                 return true;

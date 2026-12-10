@@ -13,6 +13,15 @@ namespace 播放器.Core
     {
         private const string Header = "#EXTM3U";
 
+        /// <summary>
+        /// 读出来的一条：路径 + 它前面 <c>#EXTINF</c> 里的标题（没有标题时是 <c>null</c>）。
+        /// <para>
+        /// 标题只对网络流 / 光盘这类"没有文件名可看"的条目有用；本地文件仍按文件名显示，
+        /// 避免旧歌单里的标题盖住文件改名后的新名字。
+        /// </para>
+        /// </summary>
+        internal readonly record struct Entry(string Path, string? Title);
+
         /// <summary>把播放列表保存为 m3u/m3u8 文件。</summary>
         public static void Save(string filePath, IReadOnlyList<PlaylistItem> items)
         {
@@ -79,9 +88,16 @@ namespace 播放器.Core
         /// 但对<b>自己存的歌单</b>不行：丢了几首必须让用户知道（歌单库据此报"有 2 项文件不在了"）。
         /// </para>
         /// </summary>
-        public static List<string> ReadPaths(string filePath)
+        public static List<string> ReadPaths(string filePath) =>
+            ReadEntries(filePath).Select(entry => entry.Path).ToList();
+
+        /// <summary>
+        /// 读全部条目，保留 <c>#EXTINF</c> 里的标题（1.41.0）。
+        /// 相对路径已解析为绝对路径，但不检查文件是否还在。
+        /// </summary>
+        internal static List<Entry> ReadEntries(string filePath)
         {
-            var result = new List<string>();
+            var result = new List<Entry>();
             if (string.IsNullOrWhiteSpace(filePath)) return result;
             if (!File.Exists(filePath)) return result;
 
@@ -100,15 +116,25 @@ namespace 播放器.Core
                 return result;
             }
 
+            string? pendingTitle = null;
+
             foreach (var raw in lines)
             {
                 var line = raw.Trim();
                 if (line.Length == 0) continue;
-                if (line.StartsWith("#", StringComparison.Ordinal)) continue;
+
+                if (line.StartsWith("#", StringComparison.Ordinal))
+                {
+                    if (line.StartsWith("#EXTINF", StringComparison.OrdinalIgnoreCase))
+                        pendingTitle = ParseTitle(line);
+
+                    continue;
+                }
 
                 if (MediaFormats.IsLocationUri(line))
                 {
-                    result.Add(line);
+                    result.Add(new Entry(line, pendingTitle));
+                    pendingTitle = null;
                     continue;
                 }
 
@@ -123,18 +149,36 @@ namespace 播放器.Core
                 {
                     // 非法字符、超长路径等等：这一行解析不出来就跳过，
                     // 不要让整个歌单因为一行坏数据全部读不出来。
+                    pendingTitle = null;
                     continue;
                 }
 
-                result.Add(path);
+                result.Add(new Entry(path, pendingTitle));
+                pendingTitle = null;
             }
 
             return result;
         }
 
+        /// <summary>读条目并丢掉现在打不开的路径（本地文件不存在 / 网络位置不确定也保留）。</summary>
+        internal static List<Entry> LoadEntries(string filePath) =>
+            ReadEntries(filePath).Where(entry => MediaFormats.IsOpenable(entry.Path)).ToList();
+
         /// <summary>读取 m3u/m3u8 文件，返回其中<b>现在还能打开</b>的媒体路径（相对路径已解析为绝对路径）。</summary>
         public static List<string> Load(string filePath) =>
             ReadPaths(filePath).Where(MediaFormats.IsOpenable).ToList();
+
+        /// <summary>从 <c>#EXTINF:时长,标题</c> 里取标题；只按第一个逗号分。</summary>
+        private static string? ParseTitle(string line)
+        {
+            var comma = line.IndexOf(',');
+
+            if (comma < 0 || comma + 1 >= line.Length) return null;
+
+            var title = line.Substring(comma + 1).Trim();
+
+            return title.Length == 0 ? null : title;
+        }
 
         /// <summary>相对路径的第一段是不是 <c>..</c>（真正的目录穿越）。</summary>
         private static bool StartsWithParentSegment(string relativePath)

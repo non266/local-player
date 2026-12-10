@@ -11,14 +11,20 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 63,740 行 / **237 个文件** |
-| `Core/` | 22,931 行 / 107 个文件 |
-| `Ui/` | 22,996 行 / 82 个文件 |
-| `MainForm*` 这一族 partial | 17,740 行 / **47 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 40,393 行 / 114 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 65,041 行 / **241 个文件** |
+| `Core/` | 23,706 行 / 109 个文件 |
+| `Ui/` | 23,298 行 / 83 个文件 |
+| `MainForm*` 这一族 partial | 17,960 行 / **48 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 41,100 行 / 116 个文件 |
 
-> 数字最后一次量是在 **2026-12-09（1.40.0：歌单库分组 / 标签 + 在线歌词手动搜索）**。
-> 1.40.0 新增 `Core/PlaylistOrganizer` / `Core/OnlineSearchQuery` 两个产品文件与
+> 数字最后一次量是在 **2026-12-10（1.41.0：Meting 在线音乐）**。
+> 1.41.0 新增 `Core/Meting` / `Core/Meting.Http` 两个产品文件与
+> `Ui/MetingDialog` / `MainForm.Meting`（237 → 241），冒烟新增
+> `FakeMetingServer` / `Program.Meting` 两个文件（114 → 116）；新增第 36 个运行步骤 /
+> 第 41 项检查「Meting 在线音乐」，详情见 §61。
+>
+> 1.40.0 那一版的记录（2026-12-09：歌单库分组 / 标签 + 在线歌词手动搜索）：
+> 新增 `Core/PlaylistOrganizer` / `Core/OnlineSearchQuery` 两个产品文件与
 > `Ui/PlaylistOrganizeDialog` / `Ui/OnlineSearchDialog` / `Ui/PlaylistLibraryDialog.Organize`
 > 三个 UI 文件（232 → 237），冒烟新增 `Program.PlaylistLibrary.Organizer` /
 > `Program.OnlineLyrics.ManualSearch` 两个文件（112 → 114）；仍是 **35 个运行步骤 / 40 项检查**
@@ -809,11 +815,11 @@ SMOKE TEST FAILED：有 1 处反射调用没找到目标方法（那些断言等
 
 ## 15. 每个改动的验收方式（本项目一直在用的做法）
 
-> 这一节现在有了一条命令的版本：`tools\release-check.ps1`（Debug + Release 构建 + 全量 35 个运行步骤 / 40 项检查 + 摘要）。
+> 这一节现在有了一条命令的版本：`tools\release-check.ps1`（Debug + Release 构建 + 全量 36 个运行步骤 / 41 项检查 + 摘要）。
 > 维护期的规矩、已知问题的分诊与发版纪律见 [docs/维护手册.md](维护手册.md)。
 
 1. **全量冒烟测试**：`dotnet build 播放器.csproj -c Debug` → `dotnet build tools\SmokeTest\SmokeTest.csproj -c Debug`
-   → `cd bin\Debug\net10.0-windows10.0.19041.0 && dotnet SmokeTest.dll`（35 个运行步骤 / 40 项检查，跑完会清掉临时数据目录）。
+   → `cd bin\Debug\net10.0-windows10.0.19041.0 && dotnet SmokeTest.dll`（36 个运行步骤 / 41 项检查，跑完会清掉临时数据目录）。
 2. **Debug / Release 都要 0 警告 0 错误**（离线时 RESTORE 会带一条缓存下来的 NU1900，见第 11 节末尾的环境说明）。
 3. **变异验证**：新加的检查必须"改坏了就会红"。做法是把被测行为临时改错，
    确认测试以一句具体的错误失败，然后改回来。例：
@@ -850,7 +856,7 @@ SMOKE TEST FAILED：有 1 处反射调用没找到目标方法（那些断言等
 | 文件 | 干什么 |
 | --- | --- |
 | `Core/SavedName.cs` | 从 `PlaylistLibrary` 抽出来的名字规则（非法字符指名道姓、Windows 保留名、结尾点号、自然排序）。**歌单库与方案库共用一套**——否则会出现"歌单叫 CON 会被挡、方案叫 CON 却存下去了" |
-| `Core/SettingsProfile.cs` | 7 组共 97 项的清单 + **按组用 JSON 合并**（不是 97 个属性逐个赋值：那样漏一个没人发现）+ 覆盖率自检（`UncoveredProperties` / `UnknownProperties`） |
+| `Core/SettingsProfile.cs` | 7 组共 98 项的清单 + **按组用 JSON 合并**（不是 98 个属性逐个赋值：那样漏一个没人发现）+ 覆盖率自检（`UncoveredProperties` / `UnknownProperties`） |
 | `Core/SettingsLibrary.cs` | 方案库：存 / 列 / 读 / 改名 / 删 / 导入 / 导出；坏文件挡住并如实标出来 |
 | `Ui/SettingsLoadDialog.cs` | 载入时挑分组：每行写明这一组和当前**有几项不一样** |
 | `MainForm.SettingsProfiles.cs` | 菜单、当前方案、自动写回、把合并后的设置装到界面上 |
@@ -2409,3 +2415,28 @@ ThumbnailQueue（专用线程）
 - **测试**：并入第 16 项（仍 35 / 40）：查询校验 / 窗口预填与取消 / 菜单入口 /
   假服务器收到的查询参数 / 手选缓存 / 视频与空列表禁用 / 没地址拒绝。
   新增 `Program.OnlineLyrics.ManualSearch` 一个冒烟分部文件。
+
+## 61. Meting 在线音乐（1.41.0）
+
+- **缺口**：程序能播网络串流，但用户手里只有"平台 + 单曲 / 歌单 ID"，没有可播放地址；
+  把 Meting 的 `type=url` 地址手动粘进「打开网络串流」只能用一次，且列表里显示整条 URL。
+- **数据源**：`Core/Meting`（纯逻辑）+ `Core/Meting.Http`（网络）。接口是
+  `?server=netease|tencent&type=song|playlist&id=...`；成功返回 `name` / `artist` / `url` 数组。
+  真实服务有两个坑：错误也返回 **HTTP 200 + {"error":...}**，而 JSON 的 Content-Type 经常是
+  `text/html`，所以解析只看正文、不看 Content-Type，且先检查 `error`。
+- **安全 / 上限**：只接受 http(s) 地址；拒绝账号口令、query / fragment；ID 只允许
+  ASCII 字母数字 / `-` / `_`；响应 4 MiB、最多 2000 条、标题 200 字符；触顶明确说明。
+  `url` 保存 Meting 的 `type=url` 代理，不解析成会过期的平台 CDN 直链。
+- **窗口**：`Ui/MetingDialog` 只收集并校验地址 / 平台 / 类型 / ID，窗口本身零联网；
+  服务地址默认空，测试地址由按钮填入。主窗体 `MainForm.Meting` 异步请求，成功后整批
+  `AddRangeDistinct`，不自动播放；重复 / 空链接 / 超上限都在状态栏报数。
+- **标题**：`PlaylistItem` 增加可选 `Title` / `Artist`，`DisplayName` 优先显示组合标题；
+  `PlaylistFile` 解析 `#EXTINF` 标题，歌单库 / 另存 m3u 重新载入时只对网络流 / 光盘恢复标题，
+  本地文件仍按文件名。网络流播放时用条目标题 / 歌手填 `MediaTags`，侧栏与系统媒体控件随之显示。
+- **设置**：新增 `MetingBaseUrl`（默认空、明文、归「歌词与桌面歌词」组），设置从 97 → 98 项；
+  不新增数据文件、缓存或会话快照字段。
+- **测试**：第 36 个运行步骤 / 第 41 项检查「Meting 在线音乐」；新增
+  `FakeMetingServer`（JSON 用 text/html、错误 200、坏 JSON / HTML / 500）与
+  `Program.Meting`（地址 / ID / 解析 / 窗口 / 主窗体 / m3u 往返 / 真实接口 GATED）。
+  真实接口用 `播放器_TEST_METING=1` 或地址打开，默认跳过。变异覆盖：去掉 server、接受
+  非 http 链接、忽略 error 对象、不清洗换行、空链接不跳过、重复不去重、m3u 丢标题、打开窗口就联网。

@@ -715,7 +715,12 @@ namespace 播放器
                 try
                 {
                     _playlist.Clear();
-                    _playlist.AddRange(result.Tracks);
+
+                    // 1.41.0：歌单里的网络流条目可以带 m3u 标题；本地文件仍按文件名。
+                    if (result.Items.Count == result.Tracks.Count)
+                        _playlist.AddRange(result.Items);
+                    else
+                        _playlist.AddRange(result.Tracks);
 
                     // 歌单文件里的顺序就是用户存的顺序，载入后按它显示：
                     // 把排序状态退回"原始顺序"，排序菜单的勾也得跟着改，
@@ -739,7 +744,9 @@ namespace 播放器
             }
             else
             {
-                var added = _playlist.AddRangeDistinct(result.Tracks);
+                var added = result.Items.Count == result.Tracks.Count
+                    ? _playlist.AddRangeDistinct(result.Items)
+                    : _playlist.AddRangeDistinct(result.Tracks);
 
                 if (added.Count == 0)
                 {

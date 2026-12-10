@@ -209,9 +209,13 @@ namespace 播放器
             // 「下一首播放」排进队的行在标题前挂个 ▶（标记只存在内存里，见 PlaylistItem.Queued）。
             row.SubItems.Add(source.Queued ? "▶ " + source.DisplayName : source.DisplayName);
             row.SubItems.Add(source.DurationText);
+            var tooltip = string.IsNullOrWhiteSpace(source.Title)
+                ? source.FilePath
+                : source.DisplayName + Environment.NewLine + source.FilePath;
+
             row.ToolTipText = source.HasError && !string.IsNullOrEmpty(source.ErrorMessage)
-                ? source.FilePath + Environment.NewLine + "无法播放：" + source.ErrorMessage
-                : source.FilePath;
+                ? tooltip + Environment.NewLine + "无法播放：" + source.ErrorMessage
+                : tooltip;
 
             if (source.HasError)
             {

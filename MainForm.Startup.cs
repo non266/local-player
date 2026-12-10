@@ -87,6 +87,9 @@ namespace 播放器
             // 1.23.0：文件 → 最近地址（串流地址，落盘加密、菜单只显示脱敏短标签）
             ConfigureRecentStreamsMenu();
 
+            // 1.41.0：文件 → 从 Meting 获取在线音乐（单曲 / 歌单 → 播放列表）
+            ConfigureMetingMenu();
+
             // ---- 字幕菜单 ----
             menuSubtitle.DropDownOpening += (s, e) => UpdateSubtitleToggleText();
 

@@ -91,11 +91,22 @@ namespace 播放器
 
             // 网络流（http / rtsp …）没有"文件里的标签"可读：以前会给它白开一次 FileStream
             // 再失败（还顺带读一遍外挂歌词），现在直接按"没有标签"处理。
+            // 1.41.0：Meting 条目自带标题 / 歌手，网络流不再一律显示 URL。
             if (MediaFormats.IsStreamUri(path))
             {
                 _metadata.Clear();
                 ClearPendingMetadataDisplay();
-                ApplyMetadata(path, new MediaTags(), LyricsDocument.Empty);
+
+                var index = _playlist.IndexOfPath(path);
+                var item = index >= 0 ? _playlist.Items[index] : null;
+
+                var tags = new MediaTags
+                {
+                    Title = item?.Title,
+                    Artist = item?.Artist
+                };
+
+                ApplyMetadata(path, tags, LyricsDocument.Empty);
                 return;
             }
 

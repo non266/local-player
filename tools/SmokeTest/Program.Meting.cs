@@ -10,13 +10,17 @@ namespace SmokeTest
         private static bool TestMeting()
         {
             if (!CheckMetingPure()) return false;
+            if (!CheckMetingReferences()) return false;
             if (!CheckMetingDialog()) return false;
+            if (!CheckMetingPreview()) return false;
             if (!CheckMetingMainForm()) return false;
+            if (!CheckMetingMedia()) return false;
             if (!CheckMetingLive()) return false;
 
-            Log(41, "Meting 在线音乐正常：地址 / ID 校验、JSON 错误与 HTML 降级、"
-                    + "重复与空链接跳过、标题 / 歌手写入列表与 m3u 往返、"
-                    + "打开窗口不联网、重复获取不重复加、不自动播放");
+            Log(41, "Meting 在线音乐正常：地址 / ID / 分享链接校验、JSON 错误与 HTML 降级、"
+                    + "重复与空链接跳过、结果预览勾选、标题 / 歌手写入列表与 m3u 往返、"
+                    + "打开窗口不联网、重复获取不重复加、不自动播放、"
+                    + "Meting 歌词 / 封面缓存与切歌取消");
             return true;
         }
 
@@ -116,6 +120,17 @@ namespace SmokeTest
                 dirty.Tracks[0].Name != "换行 标题" || dirty.Tracks[0].Artist != "歌 手")
             {
                 Log(41, "Meting：曲名 / 歌手里的换行 / 制表符没有清洗");
+                return false;
+            }
+
+            var withMedia = Meting.ParseTracks(
+                """[{"name":"带媒体","artist":"甲","url":"http://127.0.0.1/a.mp3","lrc":"http://127.0.0.1/lrc","pic":"http://127.0.0.1/pic"}]""");
+
+            if (!withMedia.Ok || withMedia.Tracks.Count != 1 ||
+                withMedia.Tracks[0].LyricsUrl != "http://127.0.0.1/lrc" ||
+                withMedia.Tracks[0].CoverUrl != "http://127.0.0.1/pic")
+            {
+                Log(41, "Meting：JSON 里的 lrc / pic 没有带进 MetingTrack");
                 return false;
             }
 
@@ -260,6 +275,29 @@ namespace SmokeTest
                 request.Server != MetingServer.Tencent)
             {
                 Log(41, "Meting 窗口：腾讯 / 歌单选择没有带进请求");
+                return false;
+            }
+
+            dialog.SetFieldsForTest(server.MetingBaseUrl, MetingServer.Netease,
+                MetingKind.Song, "https://music.163.com/#/playlist?id=2619366284");
+
+            request = dialog.BuildRequestForTest();
+
+            if (request == null || request.Kind != MetingKind.Playlist ||
+                request.Server != MetingServer.Netease ||
+                !dialog.DetectedForTest.Contains("歌单", StringComparison.Ordinal))
+            {
+                Log(41, "Meting 窗口：粘贴歌单链接没有自动切换到歌单 / 显示识别结果");
+                return false;
+            }
+
+            dialog.SetFieldsForTest(server.MetingBaseUrl, MetingServer.Netease,
+                MetingKind.Song, "https://music.163.com/album?id=1");
+
+            if (dialog.BuildRequestForTest() != null ||
+                !dialog.ErrorForTest.Contains("链接", StringComparison.Ordinal))
+            {
+                Log(41, "Meting 窗口：相册链接没有被拒绝");
                 return false;
             }
 
@@ -472,8 +510,32 @@ namespace SmokeTest
                     return false;
                 }
 
+                if (!Meting.TryParsePlaybackUrl(songResult.Tracks[0].Url, out var media, out var mediaError) ||
+                    media == null)
+                {
+                    Log(41, "Meting 真实接口：播放地址没有解析成 lrc / pic（" + mediaError + "）");
+                    return false;
+                }
+
+                var lyrics = Meting.FetchLyricsAsync(media).GetAwaiter().GetResult();
+                var cover = Meting.FetchCoverAsync(media).GetAwaiter().GetResult();
+
+                if (!lyrics.Ok || lyrics.Value == null || lyrics.Value.IsEmpty)
+                {
+                    Log(41, "Meting 真实接口：歌词没有取到（" + lyrics.Message + "）");
+                    return false;
+                }
+
+                if (!cover.Ok || cover.Value == null || !LrcApi.LooksLikeImage(cover.Value))
+                {
+                    Log(41, "Meting 真实接口：封面没有取到（" + cover.Message + "）");
+                    return false;
+                }
+
                 Log(41, $"Meting 真实接口正常：单曲 {songResult.Tracks.Count} 项（"
-                        + songResult.Tracks[0].DisplayName + "）、歌单 " + listResult.Tracks.Count + " 项");
+                        + songResult.Tracks[0].DisplayName + "）、歌单 " + listResult.Tracks.Count
+                        + " 项；歌词 " + lyrics.Value.Lines.Count + " 行、封面 "
+                        + cover.Value.Length + " 字节");
                 return true;
             }
             catch (Exception ex)

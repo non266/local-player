@@ -216,6 +216,9 @@ namespace 播放器
             var configured = LrcApi.LooksLikeBaseUrl(_settings.LrcApiBaseUrl);
             var hasMedia = !string.IsNullOrEmpty(_track.Path);
             var isVideo = hasMedia && IsVideoMedia(_track.Path);
+            var isMeting = hasMedia && IsMetingTrack(_track.Path);
+            var isLocal = hasMedia && !isVideo && !isMeting &&
+                          !MediaFormats.IsStreamUri(_track.Path);
 
             if (_menuOnlineLookupEnabled != null)
             {
@@ -224,23 +227,27 @@ namespace 播放器
                 // 为什么没得自动查，直接写在菜单项上
                 _menuOnlineLookupEnabled.Text = isVideo
                     ? "自动获取（视频不查歌词与封面）"
-                    : configured
-                        ? "自动获取（本地没有时）"
-                        : "自动获取（先在下面填服务地址）";
+                    : isMeting
+                        ? "自动获取（Meting 条目：封面 / 歌词）"
+                        : configured
+                            ? "自动获取（本地没有时）"
+                            : "自动获取（本地文件需要先填服务地址）";
             }
 
-            // 视频连手动都不查：电影名搜出来的歌词多半是另一首歌的
-            var canLookup = hasMedia && !isVideo;
+            // 视频连手动都不查：电影名搜出来的歌词多半是另一首歌的。
+            // 1.42.0：Meting 条目可以取封面 / 歌词，但不能走 LrcApi 的候选搜索。
+            var canFetchFromSource = hasMedia && !isVideo && (isLocal || isMeting);
+            var canSearch = hasMedia && !isVideo && isLocal;
 
-            if (_menuOnlineLookupLyrics != null) _menuOnlineLookupLyrics.Enabled = canLookup;
-            if (_menuOnlineLookupCover != null) _menuOnlineLookupCover.Enabled = canLookup;
-            if (_menuOnlineLookupChoose != null) _menuOnlineLookupChoose.Enabled = canLookup;
-            if (_menuOnlineLookupSearch != null) _menuOnlineLookupSearch.Enabled = canLookup;
-            if (_menuOnlineLookupRelookup != null) _menuOnlineLookupRelookup.Enabled = canLookup;
+            if (_menuOnlineLookupLyrics != null) _menuOnlineLookupLyrics.Enabled = canFetchFromSource;
+            if (_menuOnlineLookupCover != null) _menuOnlineLookupCover.Enabled = canFetchFromSource;
+            if (_menuOnlineLookupChoose != null) _menuOnlineLookupChoose.Enabled = canSearch;
+            if (_menuOnlineLookupSearch != null) _menuOnlineLookupSearch.Enabled = canSearch;
+            if (_menuOnlineLookupRelookup != null) _menuOnlineLookupRelookup.Enabled = canFetchFromSource;
 
             if (_menuOnlineLookupUseLocal != null)
             {
-                var hasManual = canLookup && _online.HasManualLyrics(_track.Path ?? string.Empty);
+                var hasManual = isLocal && _online.HasManualLyrics(_track.Path ?? string.Empty);
                 _menuOnlineLookupUseLocal.Enabled = hasManual;
                 _menuOnlineLookupUseLocal.Text = hasManual
                     ? "改回本地歌词（当前用手选缓存）"
@@ -249,7 +256,7 @@ namespace 播放器
 
             if (_menuOnlineLookupUseLocalCover != null)
             {
-                var hasManualCover = canLookup && _online.HasManualCover(_track.Path ?? string.Empty);
+                var hasManualCover = isLocal && _online.HasManualCover(_track.Path ?? string.Empty);
                 _menuOnlineLookupUseLocalCover.Enabled = hasManualCover;
                 _menuOnlineLookupUseLocalCover.Text = hasManualCover
                     ? "改回本地封面（当前用手选缓存）"
@@ -290,7 +297,9 @@ namespace 播放器
 
         private void SetOnlineLookupEnabled(bool enabled)
         {
-            if (enabled && !LrcApi.LooksLikeBaseUrl(_settings.LrcApiBaseUrl))
+            var isMeting = IsMetingTrack(_track.Path);
+
+            if (enabled && !LrcApi.LooksLikeBaseUrl(_settings.LrcApiBaseUrl) && !isMeting)
             {
                 // 开了自动获取却没有地址 → 直接把填地址的对话框弹出来。
                 // 让用户自己按了确定才算数：程序不会替他挑一个服务。
@@ -312,11 +321,14 @@ namespace 播放器
             if (!enabled)
             {
                 _online.Cancel();
+                CancelMetingMediaLookup();
                 SetStatus("已关闭在线歌词与封面");
                 return;
             }
 
-            SetStatus("已开启在线歌词与封面（本地没有时自动到 " + LrcApi.NormalizeBaseUrl(_settings.LrcApiBaseUrl) + " 查）");
+            SetStatus(isMeting
+                ? "已开启在线歌词与封面（Meting 条目从 Meting 取；本地文件仍需 LrcApi 地址）"
+                : "已开启在线歌词与封面（本地没有时自动到 " + LrcApi.NormalizeBaseUrl(_settings.LrcApiBaseUrl) + " 查）");
 
             // 打开开关就顺手给当前这首补一次
             LookupCurrentTrackOnline(lyrics: true, cover: true, silent: true);
@@ -877,6 +889,14 @@ namespace 播放器
             // 封面同理（画面本身就是封面）。本地已有的 .lrc / 内嵌封面照旧会用。
             if (IsVideoMedia(path)) return;
 
+            // 1.42.0：Meting 的 type=url 条目从同一个 Meting 服务取 lrc / pic；
+            // 它是网络流，不能走下面“本地文件”那一条。
+            if (Meting.TryParsePlaybackUrl(path, out var media, out _) && media != null)
+            {
+                QueueMetingLookup(path, media, tags, lyrics);
+                return;
+            }
+
             // 网络串流没有可靠的曲名可搜；本地文件才走这条路
             if (!File.Exists(path)) return;
 
@@ -906,7 +926,20 @@ namespace 播放器
         {
             var path = _track.Path;
 
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            if (string.IsNullOrEmpty(path))
+            {
+                SetStatus("当前没有可查询的本地曲目");
+                return;
+            }
+
+            // 1.42.0：Meting 条目没有本地文件，但有固定的 lrc / pic 地址。
+            if (Meting.TryParsePlaybackUrl(path, out var media, out _) && media != null)
+            {
+                _ = RunMetingLookupAsync(path, media, lyrics, cover, silent);
+                return;
+            }
+
+            if (!File.Exists(path))
             {
                 SetStatus("当前没有可查询的本地曲目");
                 return;
@@ -929,7 +962,22 @@ namespace 播放器
         {
             var path = _track.Path;
 
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            if (string.IsNullOrEmpty(path))
+            {
+                SetStatus("当前没有可查询的本地曲目");
+                return;
+            }
+
+            if (Meting.TryParsePlaybackUrl(path, out var media, out _) && media != null)
+            {
+                _online.ClearEntry(path);
+                RefreshOnlineLookupMenu();
+
+                _ = RunMetingLookupAsync(path, media, lyrics: true, cover: true, silent: false);
+                return;
+            }
+
+            if (!File.Exists(path))
             {
                 SetStatus("当前没有可查询的本地曲目");
                 return;
@@ -964,6 +1012,8 @@ namespace 播放器
                 if (answer != DialogResult.Yes) return false;
             }
 
+            _online.Cancel();
+            CancelMetingMediaLookup();
             _online.Clear();
             RefreshOnlineLookupMenu();
 

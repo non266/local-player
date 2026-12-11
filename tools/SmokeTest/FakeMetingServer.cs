@@ -114,10 +114,25 @@ namespace SmokeTest
                         Encoding.UTF8.GetBytes("{\"error\":\"unknown " + type + "\"}"));
                 }
 
+                if (type == "lrc")
+                    return RouteLyrics(id);
+
+                if (type == "pic")
+                    return RouteCover(id);
+
                 if (type == "song" && id == "591321")
                 {
                     var json = $$"""
-                        [{"name":"测试单曲","artist":"测试歌手","url":"http://127.0.0.1:{{Port}}/audio/song.mp3","pic":"http://127.0.0.1:{{Port}}/pic.jpg","lrc":"http://127.0.0.1:{{Port}}/lrc"}]
+                        [{"name":"测试单曲","artist":"测试歌手","url":"http://127.0.0.1:{{Port}}/audio/song.mp3","pic":"http://127.0.0.1:{{Port}}/meting/?server=netease&type=pic&id=591321","lrc":"http://127.0.0.1:{{Port}}/meting/?server=netease&type=lrc&id=591321"}]
+                        """;
+
+                    return ("200 OK", "text/html; charset=UTF-8", Encoding.UTF8.GetBytes(json));
+                }
+
+                if (type == "song" && id == "fallback")
+                {
+                    var json = $$"""
+                        [{"name":"封面兜底","artist":"测试歌手","url":"http://127.0.0.1:{{Port}}/audio/fallback.mp3","pic":"http://127.0.0.1:{{Port}}/meting/?server=netease&type=pic&id=591321"}]
                         """;
 
                     return ("200 OK", "text/html; charset=UTF-8", Encoding.UTF8.GetBytes(json));
@@ -141,6 +156,77 @@ namespace SmokeTest
                 return ("200 OK", "application/json; charset=utf-8",
                     Encoding.UTF8.GetBytes("{\"error\":\"unknown " + type + "\"}"));
             }
+
+            private static (string Status, string ContentType, byte[] Body) RouteLyrics(string id)
+            {
+                switch (id)
+                {
+                    case "591321":
+                        return ("200 OK", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes(
+                                "[00:00.00]Meting 第一句\n[00:02.00]Meting 第二句\n"));
+
+                    case "lrc-empty":
+                        return ("200 OK", "text/plain; charset=utf-8", Array.Empty<byte>());
+
+                    case "lrc-html":
+                        return ("200 OK", "text/html; charset=utf-8",
+                            Encoding.UTF8.GetBytes("<html><title>not lyrics</title></html>"));
+
+                    case "lrc-error":
+                        return ("200 OK", "application/json; charset=utf-8",
+                            Encoding.UTF8.GetBytes("{\"error\":\"unknown lyrics\"}"));
+
+                    case "lrc-big":
+                        return ("200 OK", "text/plain; charset=utf-8",
+                            Encoding.ASCII.GetBytes(new string('x', 1024 * 1024 + 1)));
+
+                    case "lrc-500":
+                        return ("500 Internal Server Error", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes("lyrics upstream exploded"));
+
+                    case "lrc-slow":
+                        Thread.Sleep(500);
+                        return ("200 OK", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes("[00:00.00]slow lyrics should be cancelled\n"));
+
+                    default:
+                        return ("404 Not Found", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes("lyrics not found"));
+                }
+            }
+
+            private static (string Status, string ContentType, byte[] Body) RouteCover(string id)
+            {
+                switch (id)
+                {
+                    case "591321":
+                        return ("200 OK", "image/png", OnePixelPng());
+
+                    case "pic-html":
+                        return ("200 OK", "text/html; charset=utf-8",
+                            Encoding.UTF8.GetBytes("<html><title>not an image</title></html>"));
+
+                    case "pic-bad":
+                        return ("200 OK", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes("this is not a png"));
+
+                    case "pic-big":
+                        return ("200 OK", "image/png",
+                            Enumerable.Repeat((byte)0x41, 4 * 1024 * 1024 + 1).ToArray());
+
+                    case "pic-404":
+                        return ("404 Not Found", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes("cover not found"));
+
+                    default:
+                        return ("404 Not Found", "text/plain; charset=utf-8",
+                            Encoding.UTF8.GetBytes("cover not found"));
+                }
+            }
+
+            private static byte[] OnePixelPng() => Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
 
             private static string? Query(string path, string name)
             {

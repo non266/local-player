@@ -105,24 +105,17 @@ namespace 播放器.Core
         }
 
         /// <summary>
-        /// 路径 → 缓存键（大写规范化之后的 SHA-256 前 32 位十六进制）。
-        /// <para>Windows 路径不区分大小写，所以先统一大写：同一个文件写成 <c>C:\A.mp3</c>
-        /// 还是 <c>c:\a.mp3</c> 都命中同一条。</para>
+        /// 路径 / URL → 缓存键（规范化之后的 SHA-256 前 32 位十六进制）。
+        /// <para>本地 Windows 路径不区分大小写，所以先统一大写：同一个文件写成
+        /// <c>C:\A.mp3</c> 还是 <c>c:\a.mp3</c> 都命中同一条。</para>
+        /// <para>1.42.0 起 Meting 条目的键是 URL：URL 的 path / query 可能区分大小写，
+        /// 不能跟着本地路径一起大写，否则不同的 songmid 会撞到同一条缓存。
+        /// 规范化规则在 <see cref="LookupKey.Normalize"/>。</para>
         /// </summary>
         public static string KeyFor(string path)
         {
-            var full = path ?? string.Empty;
-
-            try
-            {
-                full = Path.GetFullPath(full);
-            }
-            catch (Exception)
-            {
-                // 路径都拼不出来就按原样做键（读不到也写不进去，但不会抛）
-            }
-
-            var bytes = Encoding.UTF8.GetBytes(full.ToUpperInvariant());
+            var full = LookupKey.Normalize(path);
+            var bytes = Encoding.UTF8.GetBytes(full);
             var hash = SHA256.HashData(bytes);
 
             return Convert.ToHexString(hash, 0, 16);

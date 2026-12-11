@@ -27,6 +27,7 @@ namespace 播放器.Ui
         private readonly RadioButton _playlistRadio = new RadioButton();
         private readonly Label _idLabel = new Label();
         private readonly TextBox _idBox = new TextBox();
+        private readonly Label _detected = new Label();
         private readonly Label _error = new Label();
         private readonly Button _fetchButton = new Button();
         private readonly Button _cancelButton = new Button();
@@ -45,8 +46,9 @@ namespace 播放器.Ui
             DoubleBuffered = true;
 
             _hint.AutoSize = true;
-            _hint.Text = "填 Meting API 地址，选平台和类型，再填单曲 / 歌单 ID。\n"
-                         + "只把返回的播放地址加入当前列表：不下载文件、不改文件标签、不自动播放。";
+            _hint.Text = "填 Meting API 地址，选平台和类型，再填单曲 / 歌单 ID；\n"
+                         + "也可以直接粘贴网易云 / QQ 分享链接（平台和类型会按链接识别）。\n"
+                         + "获取后先预览勾选，再决定加入哪些；不下载文件、不改文件标签、不自动播放。";
 
             _addressLabel.AutoSize = true;
             _addressLabel.Text = "API 地址：";
@@ -84,16 +86,20 @@ namespace 播放器.Ui
             _playlistRadio.Text = "歌单";
 
             _idLabel.AutoSize = true;
-            _idLabel.Text = "ID：";
+            _idLabel.Text = "ID / 链接：";
 
-            _idBox.MaxLength = Meting.MaximumIdLength;
-            _idBox.PlaceholderText = "例如 591321 或 2619366284";
+            _idBox.MaxLength = Meting.MaximumShareLinkLength;
+            _idBox.PlaceholderText = "例如 591321，或 https://music.163.com/song?id=591321";
+            _idBox.TextChanged += (s, e) => UpdateDetectedReference();
+
+            _detected.AutoSize = true;
+            _detected.Visible = false;
 
             _error.AutoSize = true;
             _error.ForeColor = Color.Firebrick;
             _error.MaximumSize = new Size(Scaled(DesignWidth) - Scaled(28), 0);
 
-            _fetchButton.Text = "获取并加入";
+            _fetchButton.Text = "获取…";
             _fetchButton.Click += (s, e) => AcceptRequest();
 
             _cancelButton.Text = "取消";
@@ -103,7 +109,7 @@ namespace 播放器.Ui
             {
                 _hint, _addressLabel, _addressBox, _testAddressButton,
                 _serverLabel, _serverBox, _kindLabel, _songRadio, _playlistRadio,
-                _idLabel, _idBox, _error, _fetchButton, _cancelButton
+                _idLabel, _idBox, _detected, _error, _fetchButton, _cancelButton
             });
 
             AcceptButton = _fetchButton;
@@ -131,6 +137,49 @@ namespace 播放器.Ui
         internal MetingRequest? ResultForTest => _result;
 
         internal string ErrorForTest => _error.Text;
+
+        internal string DetectedForTest => _detected.Text;
+
+        /// <summary>
+        /// 粘贴链接时在本机做一次识别，同步平台 / 类型并把结果显示出来。
+        /// 不联网；识别失败只把提示清掉，按「获取」时才报具体原因。
+        /// </summary>
+        private void UpdateDetectedReference()
+        {
+            var text = _idBox.Text.Trim();
+            var looksLikeLink = text.Contains("://", StringComparison.Ordinal) ||
+                                text.Contains('/') ||
+                                text.Contains('?') ||
+                                text.Contains('#') ||
+                                text.Contains('.');
+
+            if (!looksLikeLink || text.Length == 0)
+            {
+                _detected.Text = string.Empty;
+                _detected.Visible = false;
+                _error.Text = string.Empty;
+                ApplyDpiLayout();
+                return;
+            }
+
+            if (!Meting.TryParseReference(text, SelectedServer, SelectedKind, out var reference, out _) ||
+                reference == null)
+            {
+                _detected.Text = string.Empty;
+                _detected.Visible = false;
+                _error.Text = string.Empty;
+                ApplyDpiLayout();
+                return;
+            }
+
+            _serverBox.SelectedIndex = reference.Server == MetingServer.Tencent ? 1 : 0;
+            _playlistRadio.Checked = reference.Kind == MetingKind.Playlist;
+            _songRadio.Checked = reference.Kind == MetingKind.Song;
+            _detected.Text = "已识别：" + reference.Describe();
+            _detected.Visible = true;
+            _error.Text = string.Empty;
+            ApplyDpiLayout();
+        }
 
         protected override void OnHandleCreated(EventArgs e)
         {
@@ -225,7 +274,11 @@ namespace 播放器.Ui
                         break;
 
                     case Label label:
-                        label.ForeColor = label == _error ? Color.Firebrick : palette.ListFore;
+                        label.ForeColor = label == _error
+                            ? Color.Firebrick
+                            : label == _detected
+                                ? palette.HintFore
+                                : palette.ListFore;
                         break;
 
                     case RadioButton radio:
@@ -240,7 +293,7 @@ namespace 播放器.Ui
             var padding = Scaled(14);
             var gap = Scaled(10);
             var rowGap = Scaled(9);
-            var labelWidth = Scaled(78);
+            var labelWidth = Scaled(88);
             var fieldHeight = Math.Max(Scaled(24), _addressBox.PreferredHeight);
             var width = Scaled(DesignWidth);
             var contentWidth = width - padding * 2;
@@ -283,8 +336,15 @@ namespace 播放器.Ui
 
             top = Math.Max(_songRadio.Bottom, _playlistRadio.Bottom) + rowGap;
 
+            // ID / 链接行：输入框 + 下面一行「已识别：…」。
             PlaceLabel(_idLabel, _idBox);
-            _idBox.Width = Math.Min(contentWidth - labelWidth, Scaled(260));
+            _idBox.Width = Math.Min(contentWidth - labelWidth, Scaled(360));
+
+            _detected.Location = new Point(padding, top);
+            _detected.MaximumSize = new Size(contentWidth, 0);
+
+            if (_detected.Visible)
+                top = _detected.Bottom + rowGap;
 
             _error.Location = new Point(padding, top);
             _error.MaximumSize = new Size(contentWidth, 0);

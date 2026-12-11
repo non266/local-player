@@ -111,25 +111,25 @@ namespace 播放器.Core
         private readonly object _sync = new object();
 
         private readonly Dictionary<string, LyricsDocument> _lyrics =
-            new Dictionary<string, LyricsDocument>(StringComparer.OrdinalIgnoreCase);
+            new Dictionary<string, LyricsDocument>(LookupKey.Comparer);
 
         private readonly Dictionary<string, (byte[] Data, string Mime)> _covers =
-            new Dictionary<string, (byte[] Data, string Mime)>(StringComparer.OrdinalIgnoreCase);
+            new Dictionary<string, (byte[] Data, string Mime)>(LookupKey.Comparer);
 
         /// <summary>哪些歌词是手选的（1.38.0：下次加载要压过本地歌词，直到用户改回）。</summary>
-        private readonly HashSet<string> _manualLyrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _manualLyrics = new HashSet<string>(LookupKey.Comparer);
 
         /// <summary>1.39.0：用户手选过封面的路径；加载时压过本地内嵌 / 外挂封面。</summary>
-        private readonly HashSet<string> _manualCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _manualCovers = new HashSet<string>(LookupKey.Comparer);
 
         /// <summary>
         /// 这一批里有哪些歌词 / 封面是"从磁盘缓存读出来的"（不是这次联网要来的）。
         /// <para>界面上要分别说「本地缓存」还是「本次运行已取过」——光看"有没有"分不出来：
         /// <see cref="Decide"/> 为了回答"缺不缺"会先读一次磁盘，等到界面再取时就已经是内存命中。</para>
         /// </summary>
-        private readonly HashSet<string> _lyricsFromDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _lyricsFromDisk = new HashSet<string>(LookupKey.Comparer);
 
-        private readonly HashSet<string> _coversFromDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _coversFromDisk = new HashSet<string>(LookupKey.Comparer);
 
 
         /// <summary>目录里有没有 <c>cover.jpg</c> 之类——那是文件系统的事，由调用方告诉它。</summary>

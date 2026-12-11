@@ -27,14 +27,16 @@ namespace 播放器.Core
         Playlist
     }
 
-    /// <summary>Meting 返回的一首歌：名称、歌手、播放地址。</summary>
+    /// <summary>Meting 返回的一首歌：名称、歌手、播放地址，以及可选的封面 / 歌词代理地址。</summary>
     public sealed class MetingTrack
     {
-        public MetingTrack(string name, string? artist, string url)
+        public MetingTrack(string name, string? artist, string url, string? lyricsUrl = null, string? coverUrl = null)
         {
             Name = name ?? string.Empty;
             Artist = string.IsNullOrWhiteSpace(artist) ? null : artist.Trim();
             Url = url ?? string.Empty;
+            LyricsUrl = string.IsNullOrWhiteSpace(lyricsUrl) ? null : lyricsUrl.Trim();
+            CoverUrl = string.IsNullOrWhiteSpace(coverUrl) ? null : coverUrl.Trim();
         }
 
         public string Name { get; }
@@ -43,6 +45,12 @@ namespace 播放器.Core
 
         /// <summary>Meting 的 <c>type=url</c> 播放地址（点播放时由它 302 到平台 CDN）。</summary>
         public string Url { get; }
+
+        /// <summary>服务端返回的 <c>lrc</c> 代理地址；没有或格式不对时为 <c>null</c>。</summary>
+        public string? LyricsUrl { get; }
+
+        /// <summary>服务端返回的 <c>pic</c> 代理地址；没有或格式不对时为 <c>null</c>。</summary>
+        public string? CoverUrl { get; }
 
         /// <summary>列表里显示的名字；歌手为空时只显示曲名。</summary>
         public string DisplayName =>
@@ -101,24 +109,13 @@ namespace 播放器.Core
                 return false;
             }
 
-            var rawId = (id ?? string.Empty).Trim();
-
-            if (rawId.Length == 0)
-            {
-                error = "请填写单曲 / 歌单 ID（只填 ID，不要贴整条分享链接）";
+            // 1.42.0：既接受纯 ID，也接受网易云 / QQ 的分享链接；
+            // 链接里的平台 / 类型优先于窗口当前选择。
+            if (!Meting.TryParseReference(id, server, kind, out var reference, out error))
                 return false;
-            }
 
-            var cleanId = Meting.NormalizeId(rawId);
-
-            if (cleanId.Length == 0)
-            {
-                error = "ID 只能包含字母、数字、- 和 _，且不能超过 "
-                        + Meting.MaximumIdLength + " 个字符";
-                return false;
-            }
-
-            request = new MetingRequest(normalizedBase, server, kind, cleanId);
+            request = new MetingRequest(
+                normalizedBase, reference!.Server, reference.Kind, reference.Id);
             error = string.Empty;
             return true;
         }
@@ -358,6 +355,8 @@ namespace 播放器.Core
                     var name = NormalizeText(ReadString(item, "name"), MaximumTitleLength);
                     var artist = NormalizeText(ReadString(item, "artist"), MaximumTitleLength);
                     var url = NormalizeTrackUrl(ReadString(item, "url"));
+                    var lyricsUrl = NormalizeTrackUrl(ReadString(item, "lrc"));
+                    var coverUrl = NormalizeTrackUrl(ReadString(item, "pic"));
 
                     if (url.Length == 0)
                     {
@@ -373,7 +372,10 @@ namespace 播放器.Core
 
                     if (name.Length == 0) name = "未命名曲目";
 
-                    tracks.Add(new MetingTrack(name, artist, url));
+                    tracks.Add(new MetingTrack(
+                        name, artist, url,
+                        lyricsUrl.Length > 0 ? lyricsUrl : null,
+                        coverUrl.Length > 0 ? coverUrl : null));
                 }
 
                 if (tracks.Count == 0 && skipped > 0)

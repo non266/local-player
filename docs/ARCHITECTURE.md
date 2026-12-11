@@ -11,14 +11,21 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 65,041 行 / **241 个文件** |
-| `Core/` | 23,706 行 / 109 个文件 |
-| `Ui/` | 23,298 行 / 83 个文件 |
-| `MainForm*` 这一族 partial | 17,960 行 / **48 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 41,100 行 / 116 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 66,761 行 / **247 个文件** |
+| `Core/` | 24,677 行 / 113 个文件 |
+| `Ui/` | 23,709 行 / 84 个文件 |
+| `MainForm*` 这一族 partial | 18,298 行 / **49 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 41,922 行 / 119 个文件 |
 
-> 数字最后一次量是在 **2026-12-10（1.41.0：Meting 在线音乐）**。
-> 1.41.0 新增 `Core/Meting` / `Core/Meting.Http` 两个产品文件与
+> 数字最后一次量是在 **2026-12-11（1.42.0：Meting 二期）**。
+> 1.42.0 新增 `Core/LookupKey` / `Core/Meting.Reference` / `Core/Meting.Media` /
+> `Core/Meting.Media.Http` 四个产品文件与 `Ui/MetingResultDialog` / `MainForm.MetingMedia`
+> 两个文件（241 → 247），冒烟新增 `Program.Meting.Reference` / `Program.Meting.Preview` /
+> `Program.Meting.Media` 三个文件（116 → 119）；仍是第 36 个运行步骤 / 第 41 项检查
+> 「Meting 在线音乐」，详情见 §62。
+>
+> 1.41.0 那一版的记录（2026-12-10：Meting 在线音乐）：
+> 新增 `Core/Meting` / `Core/Meting.Http` 两个产品文件与
 > `Ui/MetingDialog` / `MainForm.Meting`（237 → 241），冒烟新增
 > `FakeMetingServer` / `Program.Meting` 两个文件（114 → 116）；新增第 36 个运行步骤 /
 > 第 41 项检查「Meting 在线音乐」，详情见 §61。
@@ -2440,3 +2447,34 @@ ThumbnailQueue（专用线程）
   `Program.Meting`（地址 / ID / 解析 / 窗口 / 主窗体 / m3u 往返 / 真实接口 GATED）。
   真实接口用 `播放器_TEST_METING=1` 或地址打开，默认跳过。变异覆盖：去掉 server、接受
   非 http 链接、忽略 error 对象、不清洗换行、空链接不跳过、重复不去重、m3u 丢标题、打开窗口就联网。
+
+## 62. Meting 在线音乐（1.42.0）：分享链接 / 预览勾选 / 封面歌词
+
+- **缺口**：1.41.0 只收纯 ID、获取后整批加入，播放时只有标题 / 歌手；用户拿着分享链接要自己拆 ID，
+  544 条歌单也不能只挑几首。1.41.0 明写“不解析分享链接 / 不取封面歌词”，这是有意的后续补齐。
+- **分享链接**：`Core/Meting.Reference` 只在本机解析，零联网。接受网易云 `song` / `playlist`
+  （含 `#/song?id=`、`y.music.163.com/m/...`）与 QQ `songDetail` / `playlist` / 旧版 `.html` /
+  `playsong.html?songmid=`；链接里的平台 / 类型优先于窗口选择。短链、相册 / 歌手 / 搜索链接
+  明确拒绝；不猜、不跟随重定向。窗口只做识别与校验，确认后才由主窗体请求。
+- **预览**：`Ui/MetingResultDialog` 列出返回的全部条目，复选框默认只勾当前列表没有的；
+  支持全选 / 全不选 / 只选可加入；取消返回 `null`，列表一个字节不改。主窗体只把选中的
+  `MetingTrack` 变成 `PlaylistItem`，仍走 `AddRangeDistinct` 去重与一次内容事件，不自动播放。
+- **封面 / 歌词**：`Core/Meting.Media` 从 `type=url` 推导 `type=lrc` / `type=pic`；
+  `Core/Meting.Media.Http` 复用 15 秒超时，歌词 1 MiB、封面 4 MiB。真实服务实测：
+  `type=pic&id=歌曲ID` 会 302 到一个 404 的 CDN 地址，真正的封面 ID 在 `type=song` 返回的
+  `pic` 字段里；所以结果里的 `lrc` / `pic` 先随 `MetingTrack` → `PlaylistItem` 带进内存，
+  重载 / 缺字段时再按 `type=song` 的 `pic` 兜底。封面固定 90×90（`param` / `size` 无效）。
+- **数据**：结果写现有 `OnlineLyricsService` / `online-cache`，不新增设置、不改 m3u / 会话快照 /
+  缓存版本。`Core/LookupKey` 让 URL 缓存键保留 path / query 大小写（QQ songmid 不能大写），
+  本地路径仍不区分大小写。Meting 条目的封面 / 歌词跟「自动获取」总开关走；关掉后仍可手动取，
+  且不需要 LrcAPI 地址。普通网络流、视频、本地文件不走这条；`从候选里手选` / `按歌名搜索`
+  仍只属于 LrcAPI，Meting 条目上不可用。
+- **并发**：`MainForm.MetingMedia` 有独立 CTS + generation；切歌 / 关窗 / 清缓存 / 新查询取消旧请求，
+  迟到的歌词 / 封面按路径与 generation 丢弃。缓存命中不在 `ApplyMetadata` 的调用栈里重入，
+  挪到下一个 UI 回合；另外 `InfoView.SetRows` 加了重入保护，避免 `Items.Clear()` 期间再被
+  另一份结果重入（真实踩到过 `ArgumentOutOfRangeException`）。
+- **测试**：仍是第 36 个运行步骤 / 第 41 项检查，但第 41 项扩成链接（12 种形状 + 坏例）、
+  预览（默认勾选 / 全选 / 全不选 / 544 条 / 取消）、媒体（纯逻辑 / 假服务器 lrc·pic 坏面 /
+  封面 404 兜底 / 主窗体自动取 / 二次加载零请求 / 切歌取消 / 清缓存重取）、真实接口 GATED
+  （单曲 `Will - 梶浦由記`、歌单 544 项、歌词 2 行、封面 15,984 字节）。
+  设置仍 7 / 98；新增 3 个冒烟分部文件（116 → 119）。

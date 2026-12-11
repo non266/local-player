@@ -368,16 +368,23 @@ Assert-Absent "README.md" $readme "手选只锁歌词" "1.39.0 起手选封面�
 Assert-Absent "docs\介绍.md" $intro "手选只锁歌词" "1.39.0 起手选封面也锁定，旧口径不能留着"
 Assert-Absent "docs\参考手册.md" $reference "不锁封面" "1.39.0 起手选封面也锁定，旧口径不能留着"
 
-# 1.41.0：Meting 在线音乐（单曲 / 歌单 -> 播放列表）。
-Assert-Contains "README.md" $readme "Meting 在线音乐（1.41.0）" "README 要写 Meting 在线音乐"
-Assert-Contains "README.md" $readme "从 Meting 获取在线音乐" "README 要写 Meting 菜单入口"
-Assert-Contains "docs\介绍.md" $intro "Meting 在线音乐（1.41.0）" "介绍要写 Meting 在线音乐"
-Assert-Contains "docs\参考手册.md" $reference "Meting 在线音乐（1.41.0）" "参考手册要写 Meting"
+# 1.42.0：Meting 二期（分享链接 / 预览勾选 / 封面歌词）。
+Assert-Contains "README.md" $readme "Meting 在线音乐（1.42.0）" "README 要写 Meting 二期"
+Assert-Contains "README.md" $readme "分享链接" "README 要写分享链接"
+Assert-Contains "README.md" $readme "先预览" "README 要写获取后先预览"
+Assert-Contains "README.md" $readme "type=lrc" "README 要写 Meting 歌词 / 封面来源"
+Assert-Contains "docs\介绍.md" $intro "Meting 在线音乐（1.42.0）" "介绍要写 Meting 二期"
+Assert-Contains "docs\介绍.md" $intro "分享链接" "介绍要写分享链接"
+Assert-Contains "docs\参考手册.md" $reference "Meting 在线音乐（1.42.0）" "参考手册要写 Meting 二期"
 Assert-Contains "docs\参考手册.md" $reference "从 Meting 获取在线音乐" "参考手册要写 Meting 菜单入口"
-Assert-Contains "CHANGELOG.md" $changelog "Meting 在线音乐" "CHANGELOG 要写 Meting"
-Assert-Contains "docs\ARCHITECTURE.md" $architecture "Meting 在线音乐（1.41.0）" "ARCHITECTURE 要写 Meting"
+Assert-Contains "docs\参考手册.md" $reference "type=lrc" "参考手册要写 Meting 歌词来源"
+Assert-Contains "docs\参考手册.md" $reference "90×90" "参考手册要写 Meting 封面尺寸"
+Assert-Contains "CHANGELOG.md" $changelog "Meting 二期" "CHANGELOG 要写 Meting 二期"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "Meting 在线音乐（1.42.0）" "ARCHITECTURE 要写 Meting 二期"
+Assert-Absent "README.md" $readme "不解析分享链接" "1.42.0 起支持网易云 / QQ 分享链接"
 Assert-Absent "README.md" $readme "Meting 默认填测试地址" "服务地址默认空；测试地址由窗口按钮填入"
-Assert-Absent "docs\参考手册.md" $reference "下载 Meting 音频" "Meting 只加播放地址，不下载音频"
+Assert-Absent "docs\参考手册.md" $reference "不取返回的封面 / 歌词" "1.42.0 起播放时会取 Meting 封面 / 歌词"
+Assert-Absent "docs\参考手册.md" $reference "下载 Meting 音频" "Meting 只加播放地址 / 取封面歌词，不下载音频"
 
 # ---------------------------------------------------------------- 摘要
 

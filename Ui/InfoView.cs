@@ -16,6 +16,8 @@ namespace 播放器.Ui
         private readonly ColumnHeader _nameColumn = new ColumnHeader { Text = "项目", Width = 96 };
         private readonly ColumnHeader _valueColumn = new ColumnHeader { Text = "内容", Width = 200 };
         private bool _adjustingColumns;
+        private bool _settingRows;
+        private IReadOnlyList<(string Name, string Value)>? _pendingRows;
 
         public InfoView()
         {
@@ -39,22 +41,50 @@ namespace 播放器.Ui
         /// <summary>替换整个清单。</summary>
         public void SetRows(IReadOnlyList<(string Name, string Value)> rows)
         {
-            BeginUpdate();
+            // 在线歌词 / 封面的迟到结果可能和切歌时的 ApplyMetadata 撞在同一段 UI 里。
+            // ListView 在 Items.Clear() 中途被重入会抛 ArgumentOutOfRangeException（真实踩到过），
+            // 所以重入时只记下最新一份，等外层画完再补，绝不在 Clear 里再 Add。
+            if (_settingRows)
+            {
+                _pendingRows = rows;
+                return;
+            }
+
+            _settingRows = true;
 
             try
             {
-                Items.Clear();
+                var current = rows;
 
-                foreach (var (name, value) in rows)
+                while (true)
                 {
-                    var item = new ListViewItem(name);
-                    item.SubItems.Add(value);
-                    Items.Add(item);
+                    _pendingRows = null;
+
+                    BeginUpdate();
+
+                    try
+                    {
+                        Items.Clear();
+
+                        foreach (var (name, value) in current)
+                        {
+                            var item = new ListViewItem(name);
+                            item.SubItems.Add(value);
+                            Items.Add(item);
+                        }
+                    }
+                    finally
+                    {
+                        EndUpdate();
+                    }
+
+                    if (_pendingRows == null) break;
+                    current = _pendingRows;
                 }
             }
             finally
             {
-                EndUpdate();
+                _settingRows = false;
             }
 
             AdjustColumns();

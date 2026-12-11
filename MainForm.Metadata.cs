@@ -70,6 +70,7 @@ namespace 播放器
 
             // 上一首还在飞的在线查找作废，免得它的结果盖到新歌上
             _online.Cancel();
+            CancelMetingMediaLookup();
 
             if (string.IsNullOrEmpty(path))
             {

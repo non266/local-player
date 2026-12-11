@@ -10,9 +10,11 @@ namespace 播放器.Core
     {
         private readonly string? _title;
         private readonly string? _artist;
+        private readonly string? _metingLyricsUrl;
+        private readonly string? _metingCoverUrl;
 
         public PlaylistItem(string filePath)
-            : this(filePath, null, null)
+            : this(filePath, null, null, null, null)
         {
         }
 
@@ -22,13 +24,24 @@ namespace 播放器.Core
         /// 标题只用于显示与写 m3u 的 <c>#EXTINF</c>，不改路径；本地文件仍传 <c>null</c>，
         /// 保持"按文件名显示"的老行为。m3u 里只有组合标题，重新载入时歌手可能为空。
         /// </para>
+        /// <para>
+        /// 1.42.0：Meting 结果可能自带 <c>lrc</c> / <c>pic</c> 代理地址。它们只活在
+        /// 本次运行的内存条目里，不写 m3u；重新载入时仍可按播放地址重新推导 / 回退。
+        /// </para>
         /// </summary>
-        internal PlaylistItem(string filePath, string? title, string? artist)
+        internal PlaylistItem(
+            string filePath,
+            string? title,
+            string? artist,
+            string? metingLyricsUrl = null,
+            string? metingCoverUrl = null)
         {
             FilePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
 
             _title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
             _artist = string.IsNullOrWhiteSpace(artist) ? null : artist.Trim();
+            _metingLyricsUrl = string.IsNullOrWhiteSpace(metingLyricsUrl) ? null : metingLyricsUrl.Trim();
+            _metingCoverUrl = string.IsNullOrWhiteSpace(metingCoverUrl) ? null : metingCoverUrl.Trim();
         }
 
         /// <summary>本地绝对路径或网络流地址。</summary>
@@ -39,6 +52,12 @@ namespace 播放器.Core
 
         /// <summary>显示歌手（1.41.0 起网络条目可以自带）；未知时为 <c>null</c>。</summary>
         public string? Artist => _artist;
+
+        /// <summary>Meting 结果自带的歌词代理地址（1.42.0）；只在本次运行内有效。</summary>
+        internal string? MetingLyricsUrl => _metingLyricsUrl;
+
+        /// <summary>Meting 结果自带的封面代理地址（1.42.0）；只在本次运行内有效。</summary>
+        internal string? MetingCoverUrl => _metingCoverUrl;
 
         /// <summary>加入列表时的序号。排序之后仍然保留，用于"恢复原始顺序"。</summary>
         public int AddedOrder { get; set; }

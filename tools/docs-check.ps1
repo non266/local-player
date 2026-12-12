@@ -386,6 +386,22 @@ Assert-Absent "README.md" $readme "Meting 默认填测试地址" "服务地址�
 Assert-Absent "docs\参考手册.md" $reference "不取返回的封面 / 歌词" "1.42.0 起播放时会取 Meting 封面 / 歌词"
 Assert-Absent "docs\参考手册.md" $reference "下载 Meting 音频" "Meting 只加播放地址 / 取封面歌词，不下载音频"
 
+# 1.43.0：短链 / 分享文案 / 末尾空 ? 基地址 / 会话 v2 标题。
+Assert-Contains "README.md" $readme "Meting 短链与基地址（1.43.0）" "README 要写 1.43.0 的短链与基地址"
+Assert-Contains "README.md" $readme "http://ip/api?" "README 要写末尾空 ? 的基地址"
+Assert-Contains "README.md" $readme "会话快照 v2" "README 要写会话快照保留 Meting 标题"
+Assert-Contains "docs\介绍.md" $intro "1.43.0 起支持" "介绍要写 1.43.0 的短链 / 基地址"
+Assert-Contains "docs\介绍.md" $intro "http://ip/api?" "介绍要写末尾空 ? 的基地址"
+Assert-Contains "docs\参考手册.md" $reference "1.43.0 起支持短链" "参考手册要写短链支持"
+Assert-Contains "docs\参考手册.md" $reference "最多跟随 5 次重定向" "参考手册要写短链重定向上限"
+Assert-Contains "docs\参考手册.md" $reference "会话快照 v2" "参考手册要写会话 v2 保留标题"
+Assert-Contains "CHANGELOG.md" $changelog "Meting 短链" "CHANGELOG 要写 Meting 短链"
+Assert-Contains "CHANGELOG.md" $changelog "会话快照 v2" "CHANGELOG 要写会话 v2"
+Assert-Absent "README.md" $readme "短链不支持" "1.43.0 起常见短链在确认时展开"
+Assert-Absent "README.md" $readme "自动恢复上次列表仍只存路径" "1.43.0 起会话快照保留标题 / 歌手"
+Assert-Absent "docs\介绍.md" $intro "短链、相册 / 歌手链接明确不支持" "1.43.0 起短链支持，旧口径不能留着"
+Assert-Absent "docs\参考手册.md" $reference "短链、相册 / 歌手 / 搜索链接不支持" "1.43.0 起短链支持，旧口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

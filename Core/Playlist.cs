@@ -77,7 +77,10 @@ namespace 播放器.Core
 
         /// <summary>
         /// 添加一个已经带显示标题 / 歌手的条目（1.41.0，Meting 用）。
-        /// <para>只给内部调用：标题不是持久化字段，路径仍然是唯一的索引键。</para>
+        /// <para>
+        /// 标题不是路径的一部分，但会话快照 v2（1.43.0）会为标题非空的条目保存
+        /// 标题 / 歌手，避免重启后 Meting 条目退化成代理 URL。
+        /// </para>
         /// </summary>
         internal int Add(PlaylistItem item)
         {

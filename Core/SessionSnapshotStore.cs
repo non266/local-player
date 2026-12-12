@@ -110,6 +110,7 @@ namespace 播放器.Core
             }
 
             var savedAt = snapshot.SavedAtUtc == default ? DateTime.UtcNow : snapshot.SavedAtUtc.ToUniversalTime();
+            var metadata = NormalizeMetadata(snapshot.ItemMetadata, paths);
 
             var copy = new SessionSnapshot
             {
@@ -122,13 +123,22 @@ namespace 播放器.Core
                 CurrentIndex = snapshot.CurrentIndex,
                 SortField = NormalizeSortField(snapshot.SortField),
                 SortDescending = snapshot.SortDescending,
-                Paths = paths
+                Paths = paths,
+                ItemMetadata = metadata
             };
 
             string json;
             try
             {
                 json = JsonSerializer.Serialize(copy, JsonOptions);
+
+                // 标题 / 歌手只是显示信息；万一把文件撑过上限，先丢掉它保住列表本身。
+                if (metadata.Count > 0 &&
+                    System.Text.Encoding.UTF8.GetByteCount(json) > MaximumFileBytes)
+                {
+                    copy.ItemMetadata = new List<SessionItemMetadata>();
+                    json = JsonSerializer.Serialize(copy, JsonOptions);
+                }
             }
             catch (Exception ex)
             {
@@ -185,7 +195,7 @@ namespace 播放器.Core
                     return false;
                 }
 
-                if (parsed.Version != SessionSnapshot.CurrentVersion)
+                if (parsed.Version != 1 && parsed.Version != 2)
                 {
                     error = $"会话快照版本 {parsed.Version} 不认识（当前 {SessionSnapshot.CurrentVersion}）。";
                     return false;
@@ -221,7 +231,10 @@ namespace 播放器.Core
                         : -1,
                     SortField = NormalizeSortField(parsed.SortField),
                     SortDescending = parsed.SortDescending,
-                    Paths = paths
+                    Paths = paths,
+                    ItemMetadata = parsed.Version >= 2
+                        ? NormalizeMetadata(parsed.ItemMetadata, paths)
+                        : new List<SessionItemMetadata>()
                 };
 
                 return true;
@@ -231,6 +244,50 @@ namespace 播放器.Core
                 error = ex.Message;
                 return false;
             }
+        }
+
+        private static List<SessionItemMetadata> NormalizeMetadata(
+            IReadOnlyList<SessionItemMetadata>? source, IReadOnlyList<string> paths)
+        {
+            var result = new List<SessionItemMetadata>();
+            if (source == null) return result;
+
+            var seen = new HashSet<int>();
+
+            foreach (var item in source)
+            {
+                if (item == null) continue;
+                if (item.Index < 0 || item.Index >= paths.Count) continue;
+
+                var title = NormalizeMetadataText(item.Title, SessionItemMetadata.MaximumTitleLength);
+
+                // 没有标题就没法改善显示（DisplayName 会退回文件名 / URL），
+                // 不把只有歌手的空壳写进会话文件。
+                if (title.Length == 0) continue;
+                if (!seen.Add(item.Index)) continue;
+
+                var artist = NormalizeMetadataText(item.Artist, SessionItemMetadata.MaximumArtistLength);
+
+                result.Add(new SessionItemMetadata
+                {
+                    Index = item.Index,
+                    Title = title,
+                    Artist = artist
+                });
+            }
+
+            result.Sort((left, right) => left.Index.CompareTo(right.Index));
+            return result;
+        }
+
+        private static string NormalizeMetadataText(string? text, int maximumLength)
+        {
+            var value = (text ?? string.Empty).Trim();
+
+            if (value.Length == 0) return string.Empty;
+            if (value.Length > maximumLength) value = value[..maximumLength].TrimEnd();
+
+            return value;
         }
 
         private static List<string> NormalizePaths(IReadOnlyList<string>? source)

@@ -23,6 +23,14 @@ namespace SmokeTest
             settings.RestoreLastPlaylist = false;
             settings.Save();
 
+            // 上一次跑到一半被打断时会留下这些歌单；同名再保存会弹「替换播放列表」，
+            // 那个框没有假 prompter，整个冒烟就会挂在那里。测试夹具先自己清干净。
+            DeleteLibraryFileDirect("会话关闭保存");
+            DeleteLibraryFileDirect("会话关闭丢弃");
+            DeleteLibraryFileDirect("会话关闭取消");
+            DeleteLibraryFileDirect("会话恢复测试");
+            DeleteLibraryFileDirect("会话上次列表");
+
             try
             {
                 if (!CheckSessionCloseSave(store, media)) return false;
@@ -32,6 +40,7 @@ namespace SmokeTest
                 if (!CheckSessionRecoveryDiscard(store, media)) return false;
                 if (!CheckSessionFinalizedDraftIgnored(store, media)) return false;
                 if (!CheckSessionLastListMenu(store, media)) return false;
+                if (!CheckSessionMetingTitle(store)) return false;
                 if (!CheckSessionDisposeCleanup(store, media)) return false;
             }
             finally
@@ -50,7 +59,8 @@ namespace SmokeTest
 
             Log(17, "会话保护正常：关闭前只对命名歌单的未保存改动询问；保存写盘、丢弃不改盘、取消不关；"
                     + "普通关闭后下次启动不弹提示；异常草稿可恢复 / 可丢弃；"
-                    + "「载入上次退出时的列表」与自动恢复开关无关，载入不自动播放");
+                    + "「载入上次退出时的列表」与自动恢复开关无关，载入不自动播放；"
+                    + "Meting 条目的标题 / 歌手跨重启保留，窗口标题不再退回代理 URL");
             return true;
         }
 
@@ -131,7 +141,6 @@ namespace SmokeTest
                     Log(17, "会话关闭：正常关闭之后再次启动却弹了恢复提示");
                     return false;
                 }
-
                 reopened.Close();
                 PumpMessages(200);
             }
@@ -250,6 +259,86 @@ namespace SmokeTest
                 }
             }
 
+            return true;
+        }
+
+        private static bool CheckSessionMetingTitle(
+            播放器.Core.SessionSnapshotStore store)
+        {
+            DeleteSessionFiles(store);
+
+            const string url =
+                "http://127.0.0.1/meting/?server=netease&type=url&id=591321";
+
+            var snapshot = new 播放器.Core.SessionSnapshot
+            {
+                Paths = new List<string> { url },
+                CurrentIndex = 0,
+                ItemMetadata = new List<播放器.Core.SessionItemMetadata>
+                {
+                    new 播放器.Core.SessionItemMetadata
+                    {
+                        Index = 0,
+                        Title = "会话标题",
+                        Artist = "会话歌手"
+                    }
+                }
+            };
+
+            if (!store.TrySaveLast(snapshot, out var error))
+            {
+                Log(17, "会话 Meting 标题：测试快照写不进去（" + error + "）");
+                return false;
+            }
+
+            using var form = NewSessionForm(
+                new FakeClosePrompter { Answer = 播放器.Core.PlaylistCloseAnswer.Discard },
+                new FakeRecoveryPrompter { Answer = 播放器.Core.SessionRecoveryAnswer.Discard });
+
+            form.Show();
+            PumpMessages(300);
+
+            // 抓取侧也要验：列表里真的有一条带标题的 Meting 条目时，草稿必须带元数据；
+            // 否则“载入快照”那条断言只能证明读取，证明不了写入。
+            PlaylistOf(form).Clear();
+            PlaylistOf(form).Add(new PlaylistItem(url, "抓取标题", "抓取歌手"));
+            form.FlushSessionDraftForTest();
+
+            if (!store.TryLoadDraft(out var captured, out var captureError) ||
+                captured == null ||
+                captured.ItemMetadata.Count != 1 ||
+                captured.ItemMetadata[0].Title != "抓取标题" ||
+                captured.ItemMetadata[0].Artist != "抓取歌手")
+            {
+                Log(17, "会话 Meting 标题：草稿没有保留标题 / 歌手（" + captureError + "）");
+                return false;
+            }
+
+            // 当前列表非空时载入上次列表会弹「替换播放列表」确认框；这里清空后再载入。
+            PlaylistOf(form).Clear();
+            form.LoadLastSessionForTest();
+            PumpMessages(250);
+
+            if (PlaylistOf(form).Count != 1 ||
+                PlaylistOf(form).Items[0].Title != "会话标题" ||
+                PlaylistOf(form).Items[0].Artist != "会话歌手" ||
+                PlaylistOf(form).Items[0].DisplayName != "会话标题 - 会话歌手")
+            {
+                Log(17, "会话 Meting 标题：载入之后标题 / 歌手没有恢复");
+                return false;
+            }
+
+            var title = form.WindowTitleForTest(url);
+
+            if (!title.Contains("会话标题 - 会话歌手", StringComparison.Ordinal) ||
+                title.Contains("?server=", StringComparison.Ordinal))
+            {
+                Log(17, "会话 Meting 标题：窗口标题仍显示代理 URL（" + title + "）");
+                return false;
+            }
+
+            form.Close();
+            PumpMessages(250);
             return true;
         }
 

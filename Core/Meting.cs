@@ -105,13 +105,17 @@ namespace 播放器.Core
             if (!Meting.LooksLikeBaseUrl(normalizedBase))
             {
                 error = "Meting API 地址看起来不对：要以 http:// 或 https:// 开头，"
-                        + "不要带账号口令、查询参数或 # 后面的内容";
+                        + "末尾可以带一个空 ?；不要带账号口令、其它查询参数或 # 后面的内容";
                 return false;
             }
 
+            // 1.43.0：分享文案里常常带着标题与平台名，先取出唯一一条链接。
+            if (!Meting.TryExtractSingleLink(id, out var linkText, out error))
+                return false;
+
             // 1.42.0：既接受纯 ID，也接受网易云 / QQ 的分享链接；
             // 链接里的平台 / 类型优先于窗口当前选择。
-            if (!Meting.TryParseReference(id, server, kind, out var reference, out error))
+            if (!Meting.TryParseReference(linkText, server, kind, out var reference, out error))
                 return false;
 
             request = new MetingRequest(
@@ -218,10 +222,12 @@ namespace 播放器.Core
         }
 
         /// <summary>
-        /// 地址是否像一个能用的 Meting 服务：只接受 http/https，拒绝账号口令与 query / fragment。
+        /// 地址是否像一个能用的 Meting 服务：只接受 http/https，拒绝账号口令与 fragment。
         /// <para>
-        /// 和 LrcApi 一样要求主机名是 ASCII 的字母数字 / 点 / 短横线 / 端口那一套；
-        /// <c>Uri.TryCreate</c> 会把 "https://这不是地址" 也认成一个国际化域名，不能只靠它。
+        /// 末尾允许一个空的 <c>?</c>（有些自建服务写成 <c>http://ip/api?</c>，由它开始接查询参数）；
+        /// 但不接受带内容的 query。和 LrcApi 一样要求主机名是 ASCII 的字母数字 / 点 /
+        /// 短横线 / 端口那一套；<c>Uri.TryCreate</c> 会把 "https://这不是地址" 也认成
+        /// 一个国际化域名，不能只靠它。
         /// </para>
         /// </summary>
         public static bool LooksLikeBaseUrl(string? baseUrl)
@@ -236,7 +242,16 @@ namespace 播放器.Core
             if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
             if (uri.Host.Length == 0) return false;
             if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
-            if (!string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)) return false;
+
+            // 只放开“末尾一个空 ?”。Uri.Query 对 http://ip/api? 返回 "?"，不是空串，
+            // 所以要同时看文本结尾，不能只看 uri.Query。
+            var emptyQueryMarker = text.EndsWith("?", StringComparison.Ordinal);
+
+            if (!string.IsNullOrEmpty(uri.Query) &&
+                !(emptyQueryMarker && uri.Query == "?"))
+                return false;
+
+            if (!string.IsNullOrEmpty(uri.Fragment)) return false;
 
             foreach (var ch in uri.Host)
             {
@@ -282,7 +297,11 @@ namespace 播放器.Core
                 return string.Empty;
 
             var builder = new StringBuilder(root);
-            builder.Append("/?server=").Append(ServerValue(server));
+
+            // http://ip/api? 的 ? 已经就位，直接接 server=…；
+            // 其它地址保持 1.41 / 1.42 的 /?server=… 形状。
+            builder.Append(root.EndsWith("?", StringComparison.Ordinal) ? string.Empty : "/?");
+            builder.Append("server=").Append(ServerValue(server));
             builder.Append("&type=").Append(KindValue(kind));
             builder.Append("&id=").Append(Uri.EscapeDataString(cleanId));
 

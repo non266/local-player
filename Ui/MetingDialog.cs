@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using 播放器.Core;
 
@@ -34,6 +36,13 @@ namespace 播放器.Ui
 
         private MetingRequest? _result;
 
+        private CancellationTokenSource? _shortLinkCts;
+        private bool _accepting;
+
+        /// <summary>短链展开器；冒烟可以换成假实现，不碰外网。</summary>
+        internal Func<string, CancellationToken, Task<MetingShortLinkResult>> ShortLinkResolver =
+            (text, token) => Meting.ResolveShortLinkAsync(text, token);
+
         internal MetingDialog(string? baseUrl)
         {
             Text = "从 Meting 获取在线音乐";
@@ -47,7 +56,8 @@ namespace 播放器.Ui
 
             _hint.AutoSize = true;
             _hint.Text = "填 Meting API 地址，选平台和类型，再填单曲 / 歌单 ID；\n"
-                         + "也可以直接粘贴网易云 / QQ 分享链接（平台和类型会按链接识别）。\n"
+                         + "也可以直接粘贴网易云 / QQ 分享链接或分享文案（平台和类型会按链接识别）。\n"
+                         + "API 地址末尾可以带一个空 ?，例如 http://ip/api?。\n"
                          + "获取后先预览勾选，再决定加入哪些；不下载文件、不改文件标签、不自动播放。";
 
             _addressLabel.AutoSize = true;
@@ -142,33 +152,45 @@ namespace 播放器.Ui
 
         /// <summary>
         /// 粘贴链接时在本机做一次识别，同步平台 / 类型并把结果显示出来。
-        /// 不联网；识别失败只把提示清掉，按「获取」时才报具体原因。
+        /// 不联网；短链只显示“按获取时展开”，真正展开发生在用户按「获取」之后。
         /// </summary>
         private void UpdateDetectedReference()
         {
             var text = _idBox.Text.Trim();
-            var looksLikeLink = text.Contains("://", StringComparison.Ordinal) ||
-                                text.Contains('/') ||
-                                text.Contains('?') ||
-                                text.Contains('#') ||
-                                text.Contains('.');
 
-            if (!looksLikeLink || text.Length == 0)
+            if (!Meting.TryExtractSingleLink(text, out var link, out _) || link.Length == 0)
             {
-                _detected.Text = string.Empty;
-                _detected.Visible = false;
+                ClearDetection();
+                return;
+            }
+
+            // 这个判断只是为了不把纯 ID 也当成“链接”显示一行提示；真正的校验仍在
+            // TryBuildRequest 里做。
+            var looksLikeLink = link.Contains("://", StringComparison.Ordinal) ||
+                                link.Contains('/') ||
+                                link.Contains('?') ||
+                                link.Contains('#') ||
+                                link.Contains('.');
+
+            if (!looksLikeLink)
+            {
+                ClearDetection();
+                return;
+            }
+
+            if (Meting.IsShortLink(link))
+            {
+                _detected.Text = "短链：按「获取」时展开";
+                _detected.Visible = true;
                 _error.Text = string.Empty;
                 ApplyDpiLayout();
                 return;
             }
 
-            if (!Meting.TryParseReference(text, SelectedServer, SelectedKind, out var reference, out _) ||
+            if (!Meting.TryParseReference(link, SelectedServer, SelectedKind, out var reference, out _) ||
                 reference == null)
             {
-                _detected.Text = string.Empty;
-                _detected.Visible = false;
-                _error.Text = string.Empty;
-                ApplyDpiLayout();
+                ClearDetection();
                 return;
             }
 
@@ -177,6 +199,14 @@ namespace 播放器.Ui
             _songRadio.Checked = reference.Kind == MetingKind.Song;
             _detected.Text = "已识别：" + reference.Describe();
             _detected.Visible = true;
+            _error.Text = string.Empty;
+            ApplyDpiLayout();
+        }
+
+        private void ClearDetection()
+        {
+            _detected.Text = string.Empty;
+            _detected.Visible = false;
             _error.Text = string.Empty;
             ApplyDpiLayout();
         }
@@ -193,6 +223,20 @@ namespace 播放器.Ui
             ApplyDpiLayout();
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            try
+            {
+                _shortLinkCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 已经收尾
+            }
+
+            base.OnFormClosing(e);
+        }
+
         private float DpiScale => DeviceDpi / 96f;
 
         private int Scaled(int value) => (int)Math.Round(value * DpiScale);
@@ -203,19 +247,134 @@ namespace 播放器.Ui
         private MetingKind SelectedKind =>
             _playlistRadio.Checked ? MetingKind.Playlist : MetingKind.Song;
 
-        private void AcceptRequest()
+        private async void AcceptRequest()
         {
-            if (!TryBuildRequest(out var request, out var error))
+            await AcceptRequestCoreAsync();
+        }
+
+        private async Task AcceptRequestCoreAsync()
+        {
+            if (_accepting) return;
+
+            _accepting = true;
+
+            try
             {
-                _error.Text = error;
-                ApplyDpiLayout();
-                return;
+                _error.Text = string.Empty;
+
+                if (!Meting.TryExtractSingleLink(_idBox.Text, out var link, out var extractError))
+                {
+                    ShowError(extractError);
+                    return;
+                }
+
+                if (Meting.IsShortLink(link) && !await ResolveShortLinkAsync(link))
+                    return;
+
+                if (!TryBuildRequest(out var request, out var error))
+                {
+                    ShowError(error);
+                    return;
+                }
+
+                _result = request;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) ShowError("处理请求失败：" + ex.Message);
+            }
+            finally
+            {
+                _accepting = false;
+
+                if (!IsDisposed) SetBusy(false);
+            }
+        }
+
+        private async Task<bool> ResolveShortLinkAsync(string shortLink)
+        {
+            using var cancellation = new CancellationTokenSource();
+
+            _shortLinkCts?.Cancel();
+            _shortLinkCts?.Dispose();
+            _shortLinkCts = cancellation;
+
+            SetBusy(true);
+
+            try
+            {
+                var result = await ShortLinkResolver(shortLink, cancellation.Token);
+
+                if (IsDisposed || cancellation.IsCancellationRequested) return false;
+
+                if (result == null)
+                {
+                    ShowError("短链展开没有返回结果");
+                    return false;
+                }
+
+                if (!result.Ok)
+                {
+                    ShowError(result.Error);
+                    return false;
+                }
+
+                _idBox.Text = result.Url;
+                UpdateDetectedReference();
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!IsDisposed && !cancellation.IsCancellationRequested)
+                    ShowError("短链展开超时");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) ShowError("展开短链失败：" + ex.Message);
+                return false;
+            }
+            finally
+            {
+                if (ReferenceEquals(_shortLinkCts, cancellation)) _shortLinkCts = null;
+
+                if (!IsDisposed) SetBusy(false);
+            }
+        }
+
+        private void ShowError(string message)
+        {
+            _error.Text = message;
+            ApplyDpiLayout();
+        }
+
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed) return;
+
+            _fetchButton.Enabled = !busy;
+            _addressBox.Enabled = !busy;
+            _serverBox.Enabled = !busy;
+            _songRadio.Enabled = !busy;
+            _playlistRadio.Enabled = !busy;
+            _testAddressButton.Enabled = !busy;
+            _idBox.Enabled = !busy;
+            _cancelButton.Enabled = true;
+
+            if (busy)
+            {
+                _detected.Text = "正在展开短链…";
+                _detected.Visible = true;
+                _error.Text = string.Empty;
             }
 
-            _result = request;
-            DialogResult = DialogResult.OK;
-            Close();
+            ApplyDpiLayout();
         }
+
+        /// <summary>冒烟用：不弹模态窗口，直接走与「获取」相同的异步路径。</summary>
+        internal Task AcceptRequestForTestAsync() => AcceptRequestCoreAsync();
 
         internal bool TryBuildRequest(out MetingRequest? request, out string error) =>
             MetingRequest.TryCreate(

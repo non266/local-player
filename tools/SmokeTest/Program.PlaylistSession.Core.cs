@@ -30,7 +30,16 @@ namespace SmokeTest
                 CurrentIndex = 2,
                 SortField = 播放器.Core.PlaylistSortField.Name,
                 SortDescending = true,
-                Paths = paths
+                Paths = paths,
+                ItemMetadata = new List<播放器.Core.SessionItemMetadata>
+                {
+                    new 播放器.Core.SessionItemMetadata
+                    {
+                        Index = 1,
+                        Title = "网络标题",
+                        Artist = "网络歌手"
+                    }
+                }
             };
 
             if (!store.TrySaveLast(snapshot, out var error))
@@ -63,6 +72,62 @@ namespace SmokeTest
                 return false;
             }
 
+            if (loaded.ItemMetadata.Count != 1 ||
+                loaded.ItemMetadata[0].Index != 1 ||
+                loaded.ItemMetadata[0].Title != "网络标题" ||
+                loaded.ItemMetadata[0].Artist != "网络歌手")
+            {
+                Log(17, "会话快照：标题 / 歌手元数据没有往返");
+                return false;
+            }
+
+            // 1.43.0：旧的版本 1 快照只认路径，仍然要能载入；元数据当空。
+            var v1Path = store.DraftFilePath;
+            File.WriteAllText(v1Path,
+                "{\"Version\":1,\"Paths\":[\"D:\\\\旧会话.mp3\"],\"CurrentIndex\":0}");
+
+            if (!store.TryLoadDraft(out var v1, out error) || v1 == null ||
+                v1.Paths.Count != 1 || v1.ItemMetadata.Count != 0)
+            {
+                Log(17, "会话快照：版本 1 的旧快照没有兼容（" + error + "）");
+                return false;
+            }
+
+            // 稀疏元数据：越界 / 重复 / 只有歌手 / 超长标题都不能把快照弄坏。
+            var dirtyMetadata = new 播放器.Core.SessionSnapshot
+            {
+                Paths = new List<string> { @"D:\一.mp3", @"D:\二.mp3" },
+                ItemMetadata = new List<播放器.Core.SessionItemMetadata>
+                {
+                    new 播放器.Core.SessionItemMetadata { Index = 99, Title = "越界" },
+                    new 播放器.Core.SessionItemMetadata { Index = 0, Title = "  " },
+                    new 播放器.Core.SessionItemMetadata { Index = 1, Artist = "只有歌手" },
+                    new 播放器.Core.SessionItemMetadata
+                    {
+                        Index = 1,
+                        Title = new string('标', 播放器.Core.SessionItemMetadata.MaximumTitleLength + 10),
+                        Artist = "甲"
+                    }
+                }
+            };
+
+            var savedDirty = store.TrySaveDraft(dirtyMetadata, out error);
+            播放器.Core.SessionSnapshot? dirty = null;
+            var loadedDirty = savedDirty && store.TryLoadDraft(out dirty, out error);
+
+            if (!savedDirty || !loadedDirty || dirty == null ||
+                dirty.ItemMetadata.Count != 1 ||
+                dirty.ItemMetadata[0].Index != 1 ||
+                dirty.ItemMetadata[0].Title.Length != 播放器.Core.SessionItemMetadata.MaximumTitleLength)
+            {
+                Log(17, "会话快照：稀疏元数据的越界 / 重复 / 空标题 / 截断处理不对（"
+                        + error + "，条数=" + (dirty?.ItemMetadata.Count ?? -1)
+                        + "，首条=" + (dirty != null && dirty.ItemMetadata.Count > 0
+                            ? dirty.ItemMetadata[0].Index + "/" + dirty.ItemMetadata[0].Title.Length
+                            : "无") + "）");
+                return false;
+            }
+
             if (!store.TrySaveDraft(snapshot, out error) ||
                 !store.TryLoadDraft(out var draft, out error) || draft == null || !draft.PathsEqual(snapshot))
             {
@@ -89,10 +154,10 @@ namespace SmokeTest
             }
 
             // 版本不认识 / 坏 JSON / 空路径：一律当作没有，不抛异常。
-            File.WriteAllText(store.DraftFilePath, "{\"Version\":2,\"Paths\":[\"x\"]}");
+            File.WriteAllText(store.DraftFilePath, "{\"Version\":3,\"Paths\":[\"x\"]}");
             if (store.TryLoadDraft(out _, out _))
             {
-                Log(17, "会话快照：版本 2 的草稿被当成可用");
+                Log(17, "会话快照：版本 3 的草稿被当成可用");
                 return false;
             }
 
@@ -178,8 +243,8 @@ namespace SmokeTest
                 return false;
             }
 
-            Log(17, "会话快照 Core 正常：字段 / 顺序 / 重复项 / 网络流往返、PathsEqual 规则、"
-                    + "坏 JSON / 版本 2 / 空路径都不当成可用，超上限拒绝写入，"
+            Log(17, "会话快照 Core 正常：字段 / 顺序 / 重复项 / 网络流往返、标题 / 歌手元数据与 v1 兼容、"
+                    + "PathsEqual 规则、坏 JSON / 版本 3 / 空路径都不当成可用，超上限拒绝写入，"
                     + "MatchesSavedContent 按顺序与内容比较");
             return true;
         }

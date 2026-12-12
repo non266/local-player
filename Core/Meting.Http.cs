@@ -16,7 +16,7 @@ namespace 播放器.Core
 
         private static readonly HttpClient Client = CreateClient();
 
-        private const string UserAgent = "播放器/1.41 (Meting client)";
+        private const string UserAgent = "播放器/1.43 (Meting client)";
 
         /// <summary>
         /// 发一次请求并解析。网络 / 协议层失败都返回 <see cref="MetingFetchResult"/>，

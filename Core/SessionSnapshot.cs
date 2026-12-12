@@ -15,10 +15,22 @@ namespace 播放器.Core
     /// </summary>
     public sealed class SessionSnapshot
     {
-        /// <summary>当前格式版本。以后改结构必须升版本，旧文件按"不认识"忽略。</summary>
-        public const int CurrentVersion = 1;
+        /// <summary>
+        /// 当前格式版本。1 = 只有路径；2 = 增加稀疏的标题 / 歌手元数据。
+        /// 读取时仍接受 1，写只写 2；更高版本按“不认识”忽略。
+        /// </summary>
+        public const int CurrentVersion = 2;
 
         public int Version { get; set; } = CurrentVersion;
+
+        /// <summary>
+        /// 只给带显示标题的条目（Meting / 网络流）保存标题与歌手。
+        /// <para>
+        /// 稀疏列表：只为需要显示的条目记一条，不复制整份路径；<see cref="Paths"/>
+        /// 仍是顺序与身份的唯一来源。
+        /// </para>
+        /// </summary>
+        public List<SessionItemMetadata> ItemMetadata { get; set; } = new List<SessionItemMetadata>();
 
         /// <summary>快照生成时间（UTC），恢复提示里显示给用户看。</summary>
         public DateTime SavedAtUtc { get; set; }
@@ -86,6 +98,22 @@ namespace 播放器.Core
 
             return true;
         }
+    }
+
+    /// <summary>
+    /// 会话快照里一条“只用于显示”的元数据。索引对应 <see cref="SessionSnapshot.Paths"/>，
+    /// 标题 / 歌手为空时不需要写这一条。
+    /// </summary>
+    public sealed class SessionItemMetadata
+    {
+        public const int MaximumTitleLength = 512;
+        public const int MaximumArtistLength = 256;
+
+        public int Index { get; set; }
+
+        public string Title { get; set; } = string.Empty;
+
+        public string Artist { get; set; } = string.Empty;
     }
 
     /// <summary>

@@ -176,6 +176,14 @@ namespace 播放器.Core
             }
 
             var segments = SplitRoute(route);
+
+            // 专辑 / 歌手 / 搜索这类页面也带 id，不能让它们被当成单曲。
+            if (IsAlbumLink(segments, values))
+            {
+                error = "这是专辑链接；Meting 只支持单曲 / 歌单";
+                return false;
+            }
+
             var kind = DetectKind(segments, values);
 
             if (kind == null)
@@ -263,7 +271,8 @@ namespace 播放器.Core
         {
             foreach (var segment in segments)
             {
-                if (string.Equals(segment, "playlist", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(segment, "playlist", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(segment, "taoge", StringComparison.OrdinalIgnoreCase))
                     return MetingKind.Playlist;
 
                 if (string.Equals(segment, "song", StringComparison.OrdinalIgnoreCase) ||
@@ -276,6 +285,18 @@ namespace 播放器.Core
             if (query.ContainsKey("songmid")) return MetingKind.Song;
 
             return null;
+        }
+
+        private static bool IsAlbumLink(
+            IReadOnlyList<string> segments, IReadOnlyDictionary<string, string> query)
+        {
+            foreach (var segment in segments)
+            {
+                if (string.Equals(segment, "album", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return query.ContainsKey("albumId") || query.ContainsKey("albumid");
         }
 
         private static string FindId(
@@ -293,7 +314,8 @@ namespace 播放器.Core
             {
                 if (string.Equals(segments[i], "songDetail", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(segments[i], "song", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(segments[i], "playlist", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(segments[i], "playlist", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(segments[i], "taoge", StringComparison.OrdinalIgnoreCase))
                 {
                     var clean = NormalizeId(segments[i + 1]);
                     if (clean.Length > 0) return clean;

@@ -11,15 +11,16 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 66,865 行 / **247 个文件** |
-| `Core/` | 24,677 行 / 113 个文件 |
-| `Ui/` | 23,778 行 / 84 个文件 |
-| `MainForm*` 这一族 partial | 18,333 行 / **49 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 42,064 行 / 119 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 67,591 行 / **248 个文件** |
+| `Core/` | 25,199 行 / 114 个文件 |
+| `Ui/` | 23,937 行 / 84 个文件 |
+| `MainForm*` 这一族 partial | 18,378 行 / **49 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 42,661 行 / 120 个文件 |
 
-> 数字最后一次量是在 **2026-12-12（1.42.1：Meting 标题 / 结果窗口底栏修复）**。
-> 1.42.1 只改 `MainForm.Shell` / `Ui/MetingResultDialog` 与第 41 项断言（文件数不变，
-> 主程序 +104 行、冒烟 +142 行），详情见 §62 末尾。
+> 数字最后一次量是在 **2026-12-12（1.43.0：Meting 短链 / 会话标题 / `http://ip/api?`）**。
+> 1.43.0 新增 `Core/Meting.ShortLink`（247 → 248 个产品文件），冒烟新增
+> `Program.Meting.ShortLink`（119 → 120 个文件）；仍是第 36 个运行步骤 / 第 41 项检查，
+> 详情见 §62 末尾。
 >
 > 1.42.0 那一版的记录（2026-12-11：Meting 二期）：
 > 1.42.0 新增 `Core/LookupKey` / `Core/Meting.Reference` / `Core/Meting.Media` /
@@ -2492,3 +2493,18 @@ ThumbnailQueue（专用线程）
   量按钮，按 `_selection.PreferredSize.Height` 给计数行让位；`OnResize` 在可缩放窗口里重排，
   `_layingOut` 防止布局里设 `ClientSize` 递归。
 - **测试**：仍是第 41 项，新增标题四态、底栏几何 / 拉大 / 544 条断言。
+
+### 1.43.0：短链 / 会话 v2 / `http://ip/api?`（2026-12-12）
+
+- **短链**：`Core/Meting.ShortLink` 只跟随真实重定向（最多 5 跳 / 10 秒），目标主机只允许
+  `163cn.tv` / `*.music.163.com` / `*.y.qq.com`；`MetingDialog` 只在按「获取」时展开，
+  打开 / 粘贴不联网。`Meting.Reference` 补 QQ `taoge` 歌单与专辑明确拒绝。
+- **基地址**：`Meting.LooksLikeBaseUrl` 只放开末尾一个空 `?`；`BuildUrl` 对
+  `http://ip/api?` 直接接 `server=…`，没有 `?` 时仍拼 `/?…`。非空 query / fragment /
+  账号口令继续拒绝。
+- **会话 v2**：`SessionSnapshot` 增加稀疏 `ItemMetadata`（索引 / 标题 / 歌手），
+  `SessionSnapshotStore` 写 v2、读 v1 / v2；`MainForm.SessionRecovery` 重建
+  `PlaylistItem` 时带标题 / 歌手。元数据只用于显示，路径仍是身份；m3u / `online-cache`
+  格式不变。
+- **测试**：仍是第 36 个运行步骤 / 第 41 项检查；第 41 项扩短链 / 基地址，第 13 项扩
+  会话 v2 / v1 兼容 / 主窗体标题。短链自动测试用假 handler，不依赖会过期的真实链接。

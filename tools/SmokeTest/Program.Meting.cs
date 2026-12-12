@@ -11,16 +11,17 @@ namespace SmokeTest
         {
             if (!CheckMetingPure()) return false;
             if (!CheckMetingReferences()) return false;
+            if (!CheckMetingShortLinks()) return false;
             if (!CheckMetingDialog()) return false;
             if (!CheckMetingPreview()) return false;
             if (!CheckMetingMainForm()) return false;
             if (!CheckMetingMedia()) return false;
             if (!CheckMetingLive()) return false;
 
-            Log(41, "Meting 在线音乐正常：地址 / ID / 分享链接校验、JSON 错误与 HTML 降级、"
-                    + "重复与空链接跳过、结果预览勾选、标题 / 歌手写入列表与 m3u 往返、"
-                    + "打开窗口不联网、重复获取不重复加、不自动播放、"
-                    + "Meting 歌词 / 封面缓存与切歌取消");
+            Log(41, "Meting 在线音乐正常：地址 / ID / 分享文案与短链校验、末尾空 ? 基地址、"
+                    + "JSON 错误与 HTML 降级、重复与空链接跳过、结果预览勾选、"
+                    + "标题 / 歌手写入列表与 m3u 往返、打开窗口不联网、重复获取不重复加、"
+                    + "不自动播放、Meting 歌词 / 封面缓存与切歌取消");
             return true;
         }
 
@@ -52,11 +53,34 @@ namespace SmokeTest
 
             if (!Meting.LooksLikeBaseUrl(baseUrl) ||
                 !Meting.LooksLikeBaseUrl("api.injahow.cn/meting") ||
+                !Meting.LooksLikeBaseUrl("http://127.0.0.1:8080/api?") ||
                 Meting.LooksLikeBaseUrl("ftp://api.injahow.cn/meting") ||
                 Meting.LooksLikeBaseUrl("https://user:pass@api.injahow.cn/meting") ||
-                Meting.LooksLikeBaseUrl("https://api.injahow.cn/meting?x=1"))
+                Meting.LooksLikeBaseUrl("https://api.injahow.cn/meting?x=1") ||
+                Meting.LooksLikeBaseUrl("https://api.injahow.cn/meting?#"))
             {
-                Log(41, "Meting：服务地址形状判定不对（应拒绝 ftp / 账号口令 / query）");
+                Log(41, "Meting：服务地址形状判定不对（应接受末尾空 ?，拒绝 ftp / 账号口令 / 非空 query / fragment）");
+                return false;
+            }
+
+            if (Meting.BuildUrl("http://127.0.0.1:8080/api?", MetingServer.Netease,
+                    MetingKind.Song, "591321")
+                != "http://127.0.0.1:8080/api?server=netease&type=song&id=591321")
+            {
+                Log(41, "Meting：末尾空 ? 的地址拼错了（"
+                        + Meting.BuildUrl("http://127.0.0.1:8080/api?", MetingServer.Netease,
+                            MetingKind.Song, "591321") + "）");
+                return false;
+            }
+
+            if (!Meting.TryParsePlaybackUrl(
+                    "http://127.0.0.1:8080/api?server=netease&type=url&id=591321",
+                    out var apiMedia, out var mediaError) ||
+                apiMedia == null ||
+                !apiMedia.LyricsUrl.Contains("type=lrc", StringComparison.Ordinal) ||
+                !apiMedia.CoverUrl.Contains("type=pic", StringComparison.Ordinal))
+            {
+                Log(41, "Meting：末尾空 ? 基地址的歌词 / 封面推导失败（" + mediaError + "）");
                 return false;
             }
 
@@ -263,6 +287,18 @@ namespace SmokeTest
                 !request.BuildUrl().Contains("id=591321", StringComparison.Ordinal))
             {
                 Log(41, "Meting 窗口：合法单曲没有生成请求");
+                return false;
+            }
+
+            dialog.SetFieldsForTest(server.MetingBaseUrl + "?", MetingServer.Netease,
+                MetingKind.Song, "591321");
+
+            request = dialog.BuildRequestForTest();
+
+            if (request == null ||
+                request.BuildUrl() != server.MetingBaseUrl + "?server=netease&type=song&id=591321")
+            {
+                Log(41, "Meting 窗口：地址末尾的空 ? 没有保留成直接查询");
                 return false;
             }
 

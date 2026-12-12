@@ -60,18 +60,38 @@ namespace 播放器
         }
 
         /// <summary>抓一份当前列表状态，交给快照 / 草稿写入。</summary>
-        private SessionSnapshot CaptureSessionSnapshot() => new SessionSnapshot
+        private SessionSnapshot CaptureSessionSnapshot()
         {
-            Version = SessionSnapshot.CurrentVersion,
-            SavedAtUtc = DateTime.UtcNow,
-            PlaylistName = _playlists.CurrentName,
-            ProcessToken = SessionProcessToken.Current,
-            PlaylistModified = _playlists.Modified,
-            CurrentIndex = _playlist.CurrentIndex,
-            SortField = _workspace.SortField,
-            SortDescending = _workspace.SortDescending,
-            Paths = _playlist.GetPaths()
-        };
+            var metadata = new List<SessionItemMetadata>();
+
+            for (var i = 0; i < _playlist.Items.Count; i++)
+            {
+                var item = _playlist.Items[i];
+
+                if (string.IsNullOrWhiteSpace(item.Title)) continue;
+
+                metadata.Add(new SessionItemMetadata
+                {
+                    Index = i,
+                    Title = item.Title!,
+                    Artist = item.Artist ?? string.Empty
+                });
+            }
+
+            return new SessionSnapshot
+            {
+                Version = SessionSnapshot.CurrentVersion,
+                SavedAtUtc = DateTime.UtcNow,
+                PlaylistName = _playlists.CurrentName,
+                ProcessToken = SessionProcessToken.Current,
+                PlaylistModified = _playlists.Modified,
+                CurrentIndex = _playlist.CurrentIndex,
+                SortField = _workspace.SortField,
+                SortDescending = _workspace.SortDescending,
+                Paths = _playlist.GetPaths(),
+                ItemMetadata = metadata
+            };
+        }
 
         /// <summary>
         /// 写「上次退出时的列表」。空列表要把旧文件删掉，否则菜单会一直挂着上一次的旧记录。
@@ -326,6 +346,20 @@ namespace 播放器
                 return false;
             }
 
+            var metadataByIndex = new Dictionary<int, SessionItemMetadata>();
+
+            if (snapshot.ItemMetadata != null)
+            {
+                foreach (var item in snapshot.ItemMetadata)
+                {
+                    if (item == null) continue;
+                    if (item.Index < 0 || item.Index >= paths.Count) continue;
+                    if (string.IsNullOrWhiteSpace(item.Title)) continue;
+
+                    metadataByIndex[item.Index] = item;
+                }
+            }
+
             var rawName = (snapshot.PlaylistName ?? string.Empty).Trim();
             var hasName = rawName.Length > 0 && PlaylistLibrary.Exists(rawName);
 
@@ -347,7 +381,18 @@ namespace 播放器
                 try
                 {
                     _playlist.Clear();
-                    _playlist.AddRange(paths);
+
+                    var items = new List<PlaylistItem>(paths.Count);
+
+                    for (var i = 0; i < paths.Count; i++)
+                    {
+                        if (metadataByIndex.TryGetValue(i, out var metadata))
+                            items.Add(new PlaylistItem(paths[i], metadata.Title, metadata.Artist));
+                        else
+                            items.Add(new PlaylistItem(paths[i]));
+                    }
+
+                    _playlist.AddRange(items);
 
                     // 列表顺序已经按快照里的排序排好，只恢复排序依据，不再重排一次。
                     _workspace.RestoreSortState(snapshot.SortField, snapshot.SortDescending);

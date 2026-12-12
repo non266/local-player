@@ -28,6 +28,7 @@ namespace 播放器.Ui
         private readonly Button _cancel = new Button();
 
         private bool _updating;
+        private bool _layingOut;
         private IReadOnlyList<MetingTrack>? _selected;
 
         internal MetingResultDialog(MetingFetchResult result, IEnumerable<string>? existingPaths)
@@ -119,6 +120,18 @@ namespace 播放器.Ui
 
         internal IReadOnlyList<MetingTrack>? SelectedForTest => _selected;
 
+        internal Rectangle SelectionBoundsForTest => _selection.Bounds;
+
+        internal Rectangle AddBoundsForTest => _add.Bounds;
+
+        internal Rectangle CancelBoundsForTest => _cancel.Bounds;
+
+        internal Rectangle SelectNewBoundsForTest => _selectNew.Bounds;
+
+        internal Rectangle ListBoundsForTest => _list.Bounds;
+
+        internal string AddTextForTest => _add.Text;
+
         internal void SetAllCheckedForTest(bool value) => SetAllChecked(value);
 
         internal void SelectNewForTest() => SelectNew();
@@ -134,6 +147,21 @@ namespace 播放器.Ui
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {
             base.OnDpiChangedAfterParent(e);
+            ApplyDpiLayout();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+
+            // 这是可缩放窗口：拉大 / 最大化之后底栏也要跟着贴边。
+            // 布局里自己设 ClientSize 会再触发一次 OnResize，靠 _layingOut 挡掉。
+            if (_layingOut || !IsHandleCreated || _list.Columns.Count < 3 ||
+                WindowState == FormWindowState.Minimized)
+            {
+                return;
+            }
+
             ApplyDpiLayout();
         }
 
@@ -278,44 +306,85 @@ namespace 播放器.Ui
 
         private void ApplyDpiLayout()
         {
-            var padding = Scaled(14);
-            var gap = Scaled(10);
-            var buttonHeight = Scaled(30);
-            var width = Math.Max(ClientSize.Width, Scaled(DesignWidth));
-            var height = Math.Max(ClientSize.Height, Scaled(DesignHeight));
-            var contentWidth = width - padding * 2;
+            if (_layingOut) return;
 
-            _summary.Location = new Point(padding, padding);
-            _summary.MaximumSize = new Size(contentWidth, 0);
+            _layingOut = true;
 
-            _selection.Location = new Point(padding, height - padding - buttonHeight - Scaled(4));
+            try
+            {
+                var padding = Scaled(14);
+                var gap = Scaled(10);
 
-            var buttonWidth = Scaled(96);
-            var right = width - padding;
+                // 按钮宽度 / 高度按当前字体现量。加入按钮文字会随勾选数变长，
+                // 直接按上限 Meting.MaximumTracks（2000）预留，勾选时不用再重排。
+                var addSample = "加入所选（" + Meting.MaximumTracks + "）";
+                var buttonHeight = Math.Max(
+                    Scaled(30),
+                    TextRenderer.MeasureText(addSample, Font).Height + Scaled(12));
 
-            _cancel.Bounds = new Rectangle(right - buttonWidth,
-                height - padding - buttonHeight, buttonWidth, buttonHeight);
-            _add.Bounds = new Rectangle(_cancel.Left - gap - buttonWidth,
-                _cancel.Top, buttonWidth, buttonHeight);
-            _selectNew.Bounds = new Rectangle(padding,
-                _cancel.Top, Scaled(104), buttonHeight);
-            _selectNone.Bounds = new Rectangle(_selectNew.Right + gap,
-                _cancel.Top, Scaled(78), buttonHeight);
-            _selectAll.Bounds = new Rectangle(_selectNone.Right + gap,
-                _cancel.Top, Scaled(70), buttonHeight);
+                var selectAllWidth = ButtonWidth("全选", 70);
+                var selectNoneWidth = ButtonWidth("全不选", 78);
+                var selectNewWidth = ButtonWidth("只选可加入", 104);
+                var addWidth = ButtonWidth(addSample, 112);
+                var cancelWidth = ButtonWidth("取消", 88);
 
-            var listTop = _summary.Bottom + Scaled(10);
-            var listBottom = _selection.Top - Scaled(8);
+                var leftGroupWidth = selectAllWidth + gap + selectNoneWidth + gap + selectNewWidth;
+                var rightGroupWidth = addWidth + gap + cancelWidth;
+                var requiredWidth = padding * 2 + leftGroupWidth + gap + rightGroupWidth;
 
-            _list.Bounds = new Rectangle(
-                padding, listTop, contentWidth, Math.Max(Scaled(120), listBottom - listTop));
+                var width = Math.Max(ClientSize.Width, Math.Max(Scaled(DesignWidth), requiredWidth));
+                var height = Math.Max(ClientSize.Height, Scaled(DesignHeight));
+                var contentWidth = width - padding * 2;
 
-            _list.Columns[0].Width = Math.Max(Scaled(180), contentWidth - Scaled(270));
-            _list.Columns[1].Width = Scaled(170);
-            _list.Columns[2].Width = Scaled(90);
+                _summary.Location = new Point(padding, padding);
+                _summary.MaximumSize = new Size(contentWidth, 0);
 
-            if (ClientSize.Width < Scaled(DesignWidth) || ClientSize.Height < Scaled(DesignHeight))
-                ClientSize = new Size(width, height);
+                var buttonTop = height - padding - buttonHeight;
+
+                // 先让计数行按自身高度让位，再拿它的上边算列表底边。
+                // 老写法只减 Scaled(4)，AutoSize 标签会直接压进按钮行。
+                _selection.Location = new Point(
+                    padding,
+                    buttonTop - Scaled(6) - _selection.PreferredSize.Height);
+
+                var listTop = _summary.Bottom + Scaled(10);
+                var listBottom = _selection.Top - Scaled(8);
+
+                _list.Bounds = new Rectangle(
+                    padding,
+                    listTop,
+                    contentWidth,
+                    Math.Max(Scaled(120), listBottom - listTop));
+
+                var right = width - padding;
+
+                _cancel.Bounds = new Rectangle(
+                    right - cancelWidth, buttonTop, cancelWidth, buttonHeight);
+                _add.Bounds = new Rectangle(
+                    _cancel.Left - gap - addWidth, buttonTop, addWidth, buttonHeight);
+                _selectNew.Bounds = new Rectangle(
+                    padding, buttonTop, selectNewWidth, buttonHeight);
+                _selectNone.Bounds = new Rectangle(
+                    _selectNew.Right + gap, buttonTop, selectNoneWidth, buttonHeight);
+                _selectAll.Bounds = new Rectangle(
+                    _selectNone.Right + gap, buttonTop, selectAllWidth, buttonHeight);
+
+                _list.Columns[0].Width = Math.Max(Scaled(180), contentWidth - Scaled(270));
+                _list.Columns[1].Width = Scaled(170);
+                _list.Columns[2].Width = Scaled(90);
+
+                var target = new Size(width, height);
+
+                if (ClientSize != target)
+                    ClientSize = target;
+            }
+            finally
+            {
+                _layingOut = false;
+            }
         }
+
+        private int ButtonWidth(string text, int designWidth) =>
+            Math.Max(Scaled(designWidth), TextRenderer.MeasureText(text, Font).Width + Scaled(24));
     }
 }

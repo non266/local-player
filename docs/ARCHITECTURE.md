@@ -11,13 +11,17 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 66,761 行 / **247 个文件** |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 66,865 行 / **247 个文件** |
 | `Core/` | 24,677 行 / 113 个文件 |
-| `Ui/` | 23,709 行 / 84 个文件 |
-| `MainForm*` 这一族 partial | 18,298 行 / **49 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 41,922 行 / 119 个文件 |
+| `Ui/` | 23,778 行 / 84 个文件 |
+| `MainForm*` 这一族 partial | 18,333 行 / **49 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 42,064 行 / 119 个文件 |
 
-> 数字最后一次量是在 **2026-12-11（1.42.0：Meting 二期）**。
+> 数字最后一次量是在 **2026-12-12（1.42.1：Meting 标题 / 结果窗口底栏修复）**。
+> 1.42.1 只改 `MainForm.Shell` / `Ui/MetingResultDialog` 与第 41 项断言（文件数不变，
+> 主程序 +104 行、冒烟 +142 行），详情见 §62 末尾。
+>
+> 1.42.0 那一版的记录（2026-12-11：Meting 二期）：
 > 1.42.0 新增 `Core/LookupKey` / `Core/Meting.Reference` / `Core/Meting.Media` /
 > `Core/Meting.Media.Http` 四个产品文件与 `Ui/MetingResultDialog` / `MainForm.MetingMedia`
 > 两个文件（241 → 247），冒烟新增 `Program.Meting.Reference` / `Program.Meting.Preview` /
@@ -2478,3 +2482,13 @@ ThumbnailQueue（专用线程）
   封面 404 兜底 / 主窗体自动取 / 二次加载零请求 / 切歌取消 / 清缓存重取）、真实接口 GATED
   （单曲 `Will - 梶浦由記`、歌单 544 项、歌词 2 行、封面 15,984 字节）。
   设置仍 7 / 98；新增 3 个冒烟分部文件（116 → 119）。
+
+### 1.42.1：标题与结果窗口底栏（2026-12-12）
+
+- **标题**：`MainForm.Shell.BuildWindowTitle` 对网络流按 `Playlist.IndexOfPath` 找条目，
+  仅当 `Title` 非空时用 `PlaylistItem.DisplayName`，否则保留完整 URL。没有把
+  `DisplayName` 无条件套到所有网络流上：无标题 URL 的 `DisplayName` 会按扩展名截断 query。
+- **底栏**：`Ui/MetingResultDialog` 不再用固定 96 宽 / 30 高，按 `TextRenderer.MeasureText`
+  量按钮，按 `_selection.PreferredSize.Height` 给计数行让位；`OnResize` 在可缩放窗口里重排，
+  `_layingOut` 防止布局里设 `ClientSize` 递归。
+- **测试**：仍是第 41 项，新增标题四态、底栏几何 / 拉大 / 544 条断言。

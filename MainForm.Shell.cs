@@ -95,21 +95,56 @@ namespace 播放器
 
         private void UpdateWindowTitle()
         {
-            const string appName = "全能本地播放器";
-
             var path = _engine.CurrentPath;
+
             if (!string.IsNullOrWhiteSpace(path))
             {
-                var name = MediaFormats.IsDiscLocation(path)
-                    ? OpticalDisc.DescribeLocation(path)
-                    : MediaFormats.IsStreamUri(path) ? path : Path.GetFileName(path);
-                Text = name + " - " + appName;
+                Text = BuildWindowTitle(path);
                 return;
             }
 
             var current = _playlist.Current;
-            Text = current != null ? current.DisplayName + " - " + appName : appName;
+            Text = current != null ? current.DisplayName + " - " + AppName : AppName;
         }
+
+        /// <summary>
+        /// 正在播放的这一份在标题栏里怎么称呼。
+        /// <para>
+        /// 网络流默认显示完整地址；但 Meting 条目在列表里有标题 / 歌手，
+        /// 这时按列表里的 <see cref="PlaylistItem.DisplayName"/> 显示，别把
+        /// <c>?server=…&amp;type=url&amp;id=…</c> 整条塞进标题栏。只有标题非空才用，
+        /// 因为无标题网络流的 <c>DisplayName</c> 会按扩展名截断，把 query 弄丢。
+        /// </para>
+        /// </summary>
+        private string BuildWindowTitle(string path)
+        {
+            string name;
+
+            if (MediaFormats.IsDiscLocation(path))
+            {
+                name = OpticalDisc.DescribeLocation(path);
+            }
+            else if (MediaFormats.IsStreamUri(path))
+            {
+                var index = _playlist.IndexOfPath(path);
+                var item = index >= 0 && index < _playlist.Count ? _playlist.Items[index] : null;
+
+                name = item != null && !string.IsNullOrWhiteSpace(item.Title)
+                    ? item.DisplayName
+                    : path;
+            }
+            else
+            {
+                name = Path.GetFileName(path);
+            }
+
+            return name + " - " + AppName;
+        }
+
+        private const string AppName = "全能本地播放器";
+
+        /// <summary>冒烟用：不启动播放，直接按一份路径算标题栏文字。</summary>
+        internal string WindowTitleForTest(string path) => BuildWindowTitle(path);
 
         /// <summary>
         /// F1 帮助正文。

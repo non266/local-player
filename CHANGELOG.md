@@ -68,6 +68,17 @@
 - 安装包未签名，首次运行会出现 SmartScreen「未知发布者」。
 - 自动冒烟用假短链 handler；真实样例只用本机 `curl` 核对跳转目标，不把会过期的短链写死成断言。
 
+### 发行（2026-12-12）
+
+- 标签 `v1.43.0`（tag 对象 `af6d76ae3a098e3369a8cc70c0c04881cc9f2d61`）→ 提交
+  `1e691df66264c6cf7181ee827cb81fc286eed1fa`（实现提交 `e406b85`）。
+- Release <https://github.com/non266/local-player/releases/tag/v1.43.0> id `479506148`，
+  **Latest**、非 draft / 非 prerelease，2 个资产；`published_at` `2026-12-12T13:42:06Z`
+  （本地 21:42:06）；标题「1.43.0：Meting 短链、会话标题与 http://ip/api? 基地址」。
+- 服务端 `digest` 与本地一致；匿名 `Range` 两个都是 **206**（2048 B），
+  `Content-Range` 总大小 100,227,288 / 62,292,755；首 2048 字节与本地一致。
+- 只上传 ASCII 名的 setup / portable zip；`artifacts\` 没有上传。
+
 ## [1.42.1] - 2026-12-12
 
 > 2026-12-12 实现、打包与安装验收；发行信息见本节末尾。

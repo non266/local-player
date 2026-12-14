@@ -194,17 +194,14 @@ namespace 播放器.Core
         {
             try
             {
-                if (!Uri.TryCreate(reference.PlaybackUrl, UriKind.Absolute, out var playbackUri))
+                // 不能只取路径再 BuildUrl：http://ip/api?token=… 会被改成另一个路径，
+                // 固定查询参数也会丢。直接在播放地址上换 type，保留路径和其余参数。
+                var songUrl = BuildMediaVariantUrl(reference.PlaybackUrl, "song");
+
+                if (songUrl.Length == 0)
                     return null;
 
-                var baseUrl = playbackUri.GetLeftPart(UriPartial.Path).TrimEnd('/');
-
-                if (!MetingRequest.TryCreate(
-                        baseUrl, reference.Server, MetingKind.Song, reference.Id,
-                        out var request, out _) || request == null)
-                    return null;
-
-                var result = await FetchAsync(request, cancellationToken).ConfigureAwait(false);
+                var result = await FetchUrlAsync(songUrl, cancellationToken).ConfigureAwait(false);
 
                 return result.Ok && result.Tracks.Count > 0
                     ? result.Tracks[0].CoverUrl

@@ -21,6 +21,9 @@ namespace 播放器.Core
         /// <summary>按名称 / 路径 / 时长排序。</summary>
         Sort,
 
+        /// <summary>把条目的路径换到新位置（1.44.0 重新定位丢失的媒体）。</summary>
+        Relocation,
+
         /// <summary>其它同条数内容变化（不记录，只用于识别）。</summary>
         Other
     }

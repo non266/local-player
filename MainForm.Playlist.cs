@@ -1294,6 +1294,7 @@ namespace 播放器
                 PlaylistEditKind.Clear => $"撤销清空（恢复 {before} 项）",
                 PlaylistEditKind.Move => "撤销移动",
                 PlaylistEditKind.Sort => "撤销排序",
+                PlaylistEditKind.Relocation => "撤销重新定位",
                 _ => "撤销上一步编辑"
             };
         }
@@ -1310,6 +1311,7 @@ namespace 播放器
                 PlaylistEditKind.Clear => $"重做清空（清掉 {before} 项）",
                 PlaylistEditKind.Move => "重做移动",
                 PlaylistEditKind.Sort => "重做排序",
+                PlaylistEditKind.Relocation => "重做重新定位",
                 _ => "重做上一步编辑"
             };
         }
@@ -1326,6 +1328,7 @@ namespace 播放器
                 PlaylistEditKind.Clear => $"已撤销清空：恢复 {before} 项",
                 PlaylistEditKind.Move => "已撤销移动",
                 PlaylistEditKind.Sort => "已撤销排序",
+                PlaylistEditKind.Relocation => "已撤销重新定位",
                 _ => "已撤销上一步编辑"
             };
         }
@@ -1342,6 +1345,7 @@ namespace 播放器
                 PlaylistEditKind.Clear => $"已重做清空：清掉 {before} 项",
                 PlaylistEditKind.Move => "已重做移动",
                 PlaylistEditKind.Sort => "已重做排序",
+                PlaylistEditKind.Relocation => "已重做重新定位",
                 _ => "已重做上一步编辑"
             };
         }
@@ -1656,8 +1660,13 @@ namespace 播放器
 
         private ToolStripMenuItem? _cmsFindDuplicates;
 
+        private ToolStripMenuItem? _cmsRemoveDuplicates;
+
         /// <summary>测试用：右键菜单里那一项（没加就返回 <c>null</c>）。</summary>
         internal ToolStripMenuItem? MenuFindDuplicates => _cmsFindDuplicates;
+
+        /// <summary>测试用：右键菜单里的「移除重复项」。</summary>
+        internal ToolStripMenuItem? MenuRemoveDuplicates => _cmsRemoveDuplicates;
 
         /// <summary>
         /// 在右键菜单里加「找出重复项」。
@@ -1682,6 +1691,16 @@ namespace 播放器
 
             if (index < 0) contextMenuPlaylist.Items.Add(_cmsFindDuplicates);
             else contextMenuPlaylist.Items.Insert(index + 1, _cmsFindDuplicates);
+
+            _cmsRemoveDuplicates = new ToolStripMenuItem("移除重复项（保留第一项）")
+            {
+                Name = "cmsRemoveDuplicates",
+                ToolTipText = "把同一个目标的后续重复项移除；留第一次出现的那一项，Ctrl+Z 可撤销"
+            };
+
+            _cmsRemoveDuplicates.Click += (s, e) => RemoveDuplicateItems();
+            contextMenuPlaylist.Items.Insert(
+                contextMenuPlaylist.Items.IndexOf(_cmsFindDuplicates) + 1, _cmsRemoveDuplicates);
         }
 
         /// <summary>
@@ -1697,7 +1716,7 @@ namespace 播放器
             {
                 Name = "cmsUndo",
                 ShortcutKeyDisplayString = "Ctrl+Z",
-                ToolTipText = "撤销最近一次添加 / 移除 / 清空 / 移动 / 排序（最多 8 步，不恢复播放）"
+                ToolTipText = "撤销最近一次添加 / 移除 / 清空 / 移动 / 排序 / 重新定位（最多 8 步，不恢复播放）"
             };
 
             _cmsUndo.Click += (s, e) => UndoLastPlaylistEdit();
@@ -1783,6 +1802,79 @@ namespace 播放器
             {
                 listViewPlaylist.EndUpdate();
             }
+        }
+
+        /// <summary>
+        /// 一键移除重复项（1.44.0）：保留每个目标第一次出现的那一项，其余作为一步「移除」记进
+        /// 撤销栈。当前项若正好是被删的重复项，改指向保留的第一项，**不停止正在播放的那一首**
+        /// （同一个路径还在列表里，停掉它只会让人以为去重把歌搞没了）。
+        /// </summary>
+        private void RemoveDuplicateItems()
+        {
+            if (_playlist.Count == 0)
+            {
+                SetStatus("播放列表是空的，没有重复项");
+                return;
+            }
+
+            if (_workspace.Filter.Length > 0)
+            {
+                SetStatus("筛选状态下不移除重复项，请先清空搜索框");
+                return;
+            }
+
+            var duplicates = PlaylistDuplicates.FindDuplicates(_playlist.GetPaths());
+
+            if (duplicates.Count == 0)
+            {
+                SetStatus("没有重复项");
+                return;
+            }
+
+            var currentIndex = _playlist.CurrentIndex;
+            var currentPath = currentIndex >= 0 && currentIndex < _playlist.Count
+                ? _playlist.Items[currentIndex].FilePath
+                : null;
+            var currentRemoved = currentIndex >= 0 && duplicates.Contains(currentIndex);
+
+            BeginPlaylistEdit(PlaylistEditKind.Removal);
+
+            var success = false;
+            try
+            {
+                // 先清选中：RemoveMany 会整体重建，旧索引会把别人的行选上。
+                listViewPlaylist.SelectedIndices.Clear();
+                _playlist.RemoveMany(duplicates);
+
+                if (currentRemoved && !string.IsNullOrWhiteSpace(currentPath))
+                {
+                    var key = LookupKey.Normalize(currentPath);
+                    var kept = -1;
+
+                    for (var i = 0; i < _playlist.Count; i++)
+                    {
+                        if (string.Equals(
+                                LookupKey.Normalize(_playlist.Items[i].FilePath),
+                                key,
+                                StringComparison.Ordinal))
+                        {
+                            kept = i;
+                            break;
+                        }
+                    }
+
+                    if (kept >= 0) _playlist.SetCurrent(kept);
+                }
+
+                success = true;
+            }
+            finally
+            {
+                EndPlaylistEdit(success);
+            }
+
+            SetStatus($"已移除 {duplicates.Count} 项重复（保留每个目标第一次出现；Ctrl+Z 可撤销）");
+            UpdateWindowTitle();
         }
     }
 }

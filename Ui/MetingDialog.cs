@@ -57,7 +57,8 @@ namespace 播放器.Ui
             _hint.AutoSize = true;
             _hint.Text = "填 Meting API 地址，选平台和类型，再填单曲 / 歌单 ID；\n"
                          + "也可以直接粘贴网易云 / QQ 分享链接或分享文案（平台和类型会按链接识别）。\n"
-                         + "API 地址末尾可以带一个空 ?，例如 http://ip/api?。\n"
+                         + "API 地址可以带自己的查询参数（如 http://ip/api?token=…），末尾空 ? 也认；\n"
+                         + "地址里的查询参数会明文保存。程序会再追加 server / type / id。\n"
                          + "获取后先预览勾选，再决定加入哪些；不下载文件、不改文件标签、不自动播放。";
 
             _addressLabel.AutoSize = true;

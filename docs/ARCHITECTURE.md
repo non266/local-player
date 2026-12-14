@@ -11,13 +11,19 @@
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 67,591 行 / **248 个文件** |
-| `Core/` | 25,199 行 / 114 个文件 |
-| `Ui/` | 23,937 行 / 84 个文件 |
-| `MainForm*` 这一族 partial | 18,378 行 / **49 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 42,661 行 / 120 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 69,264 行 / **252 个文件** |
+| `Core/` | 25,831 行 / 116 个文件 |
+| `Ui/` | 24,714 行 / 85 个文件 |
+| `MainForm*` 这一族 partial | 18,642 行 / **50 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 43,541 行 / 122 个文件 |
 
-> 数字最后一次量是在 **2026-12-12（1.43.0：Meting 短链 / 会话标题 / `http://ip/api?`）**。
+> 数字最后一次量是在 **2026-12-14（1.44.0：Meting 固定查询参数 / 丢失媒体重新定位 / 一键去重）**。
+> 1.44.0 新增 `Core/Meting.Query` / `Core/PlaylistRelocation` / `Ui/RelocateMediaDialog` /
+> `MainForm.Relocation` 四个产品文件，冒烟新增 `Program.PlaylistCleanup` 与
+> `Program.PlaylistCleanup.Dialog` 两个文件；新增第 37 个运行步骤 / 第 42 项检查。
+> 详情见 §63。
+>
+> 1.43.0 那一版的记录（2026-12-12：Meting 短链 / 会话标题 / `http://ip/api?`）：
 > 1.43.0 新增 `Core/Meting.ShortLink`（247 → 248 个产品文件），冒烟新增
 > `Program.Meting.ShortLink`（119 → 120 个文件）；仍是第 36 个运行步骤 / 第 41 项检查，
 > 详情见 §62 末尾。
@@ -827,11 +833,11 @@ SMOKE TEST FAILED：有 1 处反射调用没找到目标方法（那些断言等
 
 ## 15. 每个改动的验收方式（本项目一直在用的做法）
 
-> 这一节现在有了一条命令的版本：`tools\release-check.ps1`（Debug + Release 构建 + 全量 36 个运行步骤 / 41 项检查 + 摘要）。
+> 这一节现在有了一条命令的版本：`tools\release-check.ps1`（Debug + Release 构建 + 全量 37 个运行步骤 / 42 项检查 + 摘要）。
 > 维护期的规矩、已知问题的分诊与发版纪律见 [docs/维护手册.md](维护手册.md)。
 
 1. **全量冒烟测试**：`dotnet build 播放器.csproj -c Debug` → `dotnet build tools\SmokeTest\SmokeTest.csproj -c Debug`
-   → `cd bin\Debug\net10.0-windows10.0.19041.0 && dotnet SmokeTest.dll`（36 个运行步骤 / 41 项检查，跑完会清掉临时数据目录）。
+   → `cd bin\Debug\net10.0-windows10.0.19041.0 && dotnet SmokeTest.dll`（37 个运行步骤 / 42 项检查，跑完会清掉临时数据目录）。
 2. **Debug / Release 都要 0 警告 0 错误**（离线时 RESTORE 会带一条缓存下来的 NU1900，见第 11 节末尾的环境说明）。
 3. **变异验证**：新加的检查必须"改坏了就会红"。做法是把被测行为临时改错，
    确认测试以一句具体的错误失败，然后改回来。例：
@@ -2508,3 +2514,48 @@ ThumbnailQueue（专用线程）
   格式不变。
 - **测试**：仍是第 36 个运行步骤 / 第 41 项检查；第 41 项扩短链 / 基地址，第 13 项扩
   会话 v2 / v1 兼容 / 主窗体标题。短链自动测试用假 handler，不依赖会过期的真实链接。
+
+## 63. Meting 固定查询参数与播放列表整理（1.44.0）
+
+### 63.1 Meting 固定查询参数
+
+- **服务地址**：`Meting.NormalizeBaseUrl` 只补开头的 http(s) 协议、只裁 `?` 之前的路径斜杠；
+  `Meting.LooksLikeBaseUrl` 允许自己的非空查询，但拒绝 `server` / `type` / `id`（键解码后
+  大小写不敏感）、空键 / 空段、fragment、账号口令。`Meting.Query` 严格校验固定查询，
+  媒体侧另有一份宽容解析（保留服务端回传里能认出的参数，不因为一个空 `&` 就拒绝推导）。
+- **组装**：`BuildUrl` 对无查询仍拼 `/?…`、空 `?` 直接接、有固定查询用 `&` 接在后续；
+  `BuildMediaUrl` 只替换 `server` / `type` / `id`，其余参数原样保序；`type=song` 封面兜底
+  走 `BuildMediaVariantUrl` + `Meting.Http.FetchUrlAsync`，不再只取路径重拼。
+- **失败文本**：`MetingFetchResult.Fail` / `MetingMediaResult.Fail` 统一去掉文本里 http(s)
+  地址的 query / fragment，状态栏与日志里不出现 `?token=…`；请求本身不带脱敏。
+- **边界**：固定查询按普通设置明文保存在 `MetingBaseUrl`（也出现在设置方案导出），不做 DPAPI；
+  不做地址里的账号口令 / fragment / 重复保留参数。
+
+### 63.2 丢失媒体重新定位
+
+- **Core**：`PlaylistRelocation.FindMissing` 跳过网络位置 / 流 / 光盘，只对本地路径探测；
+  `ScanFolder` 复用 `MediaScanner.LocalBounded`（32 层 / 20 万媒体文件 / 不跟联接）；
+  `Match` 按完整文件名、不区分大小写，唯一才可应用。取消 / 截断时 `Complete` 为假。
+- **窗口**：`Ui/RelocateMediaDialog` 在后台做缺失检查与文件夹扫描，结果一律用 `BeginInvoke`
+  回界面（`OnUi`）——冒烟宿主没有真正的 `Application.Run`，不能假设 `SynchronizationContext`
+  一直存在；窗口关闭取消 CTS，代次不符的结果丢弃。唯一匹配默认勾选、同名多份 / 未找到不可勾，
+  扫描不完整不应用。
+- **应用**：`MainForm.Relocation` 先重新核对索引 / 旧路径 / 新路径 / 正在播放的旧路径，
+  再经 `Playlist.ReplacePaths` 一次内容事件换条目（保留位置 / `AddedOrder` / 标题 / 歌手，
+  清时长 / 错误）；下一首队列用 `PlaybackCoordinator.ReplaceQueuedPaths` 跟随，
+  `DurationScanner` 重扫新路径。新增 `PlaylistEditKind.Relocation` 作为一步撤销 / 重做；
+  队列不在历史里，撤销不还原它。
+
+### 63.3 一键移除重复项
+
+- `PlaylistDuplicates.FindDuplicates` 的身份改用 `LookupKey.Normalize` + `Ordinal`：
+  本地路径不分大小写，URL 的 path / query 区分大小写；「找出重复项」同样适用。
+- 右键「移除重复项（保留第一项）」一次 `RemoveMany`（同一步 `Removal` 历史），筛选时拒绝；
+  当前项在被删重复项中时改指向保留项且不调用引擎停止，正在播放的那首继续。
+
+### 63.4 测试
+
+- 新增第 37 个运行步骤 / 第 42 项检查「播放列表整理」；第 41 项扩固定查询 / 媒体 / 兜底 / 脱敏。
+- 设置仍 **7 组 / 98 项**，未改 m3u / 会话快照 / `online-cache` 格式。
+- 2026-12-14 全量 `release-check` **364 秒全绿**（冒烟 **355.810 秒**，37 / 42）；
+  **19 条变异全红**。

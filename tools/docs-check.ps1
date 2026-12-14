@@ -402,6 +402,25 @@ Assert-Absent "README.md" $readme "自动恢复上次列表仍只存路径" "1.4
 Assert-Absent "docs\介绍.md" $intro "短链、相册 / 歌手链接明确不支持" "1.43.0 起短链支持，旧口径不能留着"
 Assert-Absent "docs\参考手册.md" $reference "短链、相册 / 歌手 / 搜索链接不支持" "1.43.0 起短链支持，旧口径不能留着"
 
+# 1.44.0：Meting 固定查询参数 / 丢失媒体重新定位 / 一键去重。
+Assert-Contains "README.md" $readme "Meting 固定查询参数（1.44.0）" "README 要写固定查询参数"
+Assert-Contains "README.md" $readme "重新定位丢失的媒体" "README 要写丢失媒体重新定位"
+Assert-Contains "README.md" $readme "移除重复项" "README 要写一键移除重复项"
+Assert-Contains "docs\介绍.md" $intro "播放列表整理（1.44.0）" "介绍要写播放列表整理"
+Assert-Contains "docs\介绍.md" $intro "固定查询参数" "介绍要写固定查询参数"
+Assert-Contains "docs\参考手册.md" $reference "重新定位丢失的媒体（1.44.0" "参考手册要写丢失媒体重新定位"
+Assert-Contains "docs\参考手册.md" $reference "移除重复项（1.44.0" "参考手册要写一键去重"
+Assert-Contains "docs\参考手册.md" $reference "固定查询参数" "参考手册要写固定查询参数"
+Assert-Contains "docs\维护手册.md" $manual "B60" "维护手册要补 B60"
+Assert-Contains "docs\维护手册.md" $manual "B61" "维护手册要补 B61"
+Assert-Contains "docs\维护手册.md" $manual "B62" "维护手册要补 B62"
+Assert-Contains "CHANGELOG.md" $changelog "1.44.0" "CHANGELOG 要写 1.44.0"
+Assert-Contains "CHANGELOG.md" $changelog "固定查询参数" "CHANGELOG 要写固定查询参数"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "固定查询参数与播放列表整理（1.44.0）" "ARCHITECTURE 要写 1.44.0"
+Assert-Absent "README.md" $readme "带固定查询参数的地址仍不支持" "1.44.0 起固定查询参数支持，旧口径不能留着"
+Assert-Absent "docs\介绍.md" $intro "带固定查询参数的地址暂不支持" "1.44.0 起固定查询参数支持，旧口径不能留着"
+Assert-Absent "docs\参考手册.md" $reference "带固定查询参数（如 `?token=…`）的地址仍不支持" "1.44.0 起固定查询参数支持，旧口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

@@ -16,7 +16,7 @@ namespace 播放器.Core
 
         private static readonly HttpClient Client = CreateClient();
 
-        private const string UserAgent = "播放器/1.43 (Meting client)";
+        private const string UserAgent = "播放器/1.44 (Meting client)";
 
         /// <summary>
         /// 发一次请求并解析。网络 / 协议层失败都返回 <see cref="MetingFetchResult"/>，
@@ -32,10 +32,23 @@ namespace 播放器.Core
             if (url.Length == 0)
                 return MetingFetchResult.Fail("Meting API 地址或 ID 无效");
 
+            return await FetchUrlAsync(url, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 直接按一个已经拼好的地址取并解析 JSON（1.44.0 的 <c>type=song</c> 封面兜底会用，
+        /// 它必须保留播放地址里原有的路径和固定查询参数）。
+        /// </summary>
+        internal static async Task<MetingFetchResult> FetchUrlAsync(
+            string? url, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return MetingFetchResult.Fail("Meting 请求地址为空");
+
             try
             {
                 using var response = await Client
-                    .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                    .GetAsync(url!, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)

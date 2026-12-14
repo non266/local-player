@@ -12,13 +12,14 @@ namespace SmokeTest
             if (!CheckMetingPure()) return false;
             if (!CheckMetingReferences()) return false;
             if (!CheckMetingShortLinks()) return false;
+            if (!CheckMetingFixedQueryHttp()) return false;
             if (!CheckMetingDialog()) return false;
             if (!CheckMetingPreview()) return false;
             if (!CheckMetingMainForm()) return false;
             if (!CheckMetingMedia()) return false;
             if (!CheckMetingLive()) return false;
 
-            Log(41, "Meting 在线音乐正常：地址 / ID / 分享文案与短链校验、末尾空 ? 基地址、"
+            Log(41, "Meting 在线音乐正常：地址 / ID / 分享文案与短链校验、末尾空 ? 与固定查询参数、错误脱敏、"
                     + "JSON 错误与 HTML 降级、重复与空链接跳过、结果预览勾选、"
                     + "标题 / 歌手写入列表与 m3u 往返、打开窗口不联网、重复获取不重复加、"
                     + "不自动播放、Meting 歌词 / 封面缓存与切歌取消");
@@ -51,15 +52,57 @@ namespace SmokeTest
                 return false;
             }
 
+            const string fixedBase = "http://127.0.0.1:8080/api?token=a%2Fb%2Bc";
+
             if (!Meting.LooksLikeBaseUrl(baseUrl) ||
                 !Meting.LooksLikeBaseUrl("api.injahow.cn/meting") ||
                 !Meting.LooksLikeBaseUrl("http://127.0.0.1:8080/api?") ||
-                Meting.LooksLikeBaseUrl("ftp://api.injahow.cn/meting") ||
-                Meting.LooksLikeBaseUrl("https://user:pass@api.injahow.cn/meting") ||
-                Meting.LooksLikeBaseUrl("https://api.injahow.cn/meting?x=1") ||
-                Meting.LooksLikeBaseUrl("https://api.injahow.cn/meting?#"))
+                !Meting.LooksLikeBaseUrl(fixedBase) ||
+                !Meting.LooksLikeBaseUrl("http://127.0.0.1:8080/api?token=a%26server%3Dx") ||
+                !Meting.LooksLikeBaseUrl("http://127.0.0.1:8080/api?token=1&extra=2"))
             {
-                Log(41, "Meting：服务地址形状判定不对（应接受末尾空 ?，拒绝 ftp / 账号口令 / 非空 query / fragment）");
+                Log(41, "Meting：服务地址形状判定不对（应接受末尾空 ? 和自己的查询参数）");
+                return false;
+            }
+
+            foreach (var bad in new[]
+                     {
+                         "ftp://api.injahow.cn/meting",
+                         "https://user:pass@api.injahow.cn/meting",
+                         "https://api.injahow.cn/meting?server=netease",
+                         "https://api.injahow.cn/meting?Type=pic",
+                         "https://api.injahow.cn/meting?id=1",
+                         "https://api.injahow.cn/meting?%73erver=x",
+                         "https://api.injahow.cn/meting?token=1&",
+                         "https://api.injahow.cn/meting?token=1&&x=2",
+                         "https://api.injahow.cn/meting?=1",
+                         "https://api.injahow.cn/meting?#",
+                         "https://api.injahow.cn/meting?token=1#frag"
+                     })
+            {
+                if (Meting.LooksLikeBaseUrl(bad))
+                {
+                    Log(41, "Meting：坏地址没有被拒绝（" + bad + "）");
+                    return false;
+                }
+            }
+
+            if (Meting.NormalizeBaseUrl("http://127.0.0.1:8080/api/?token=abc/")
+                    != "http://127.0.0.1:8080/api?token=abc/" ||
+                Meting.NormalizeBaseUrl("http://127.0.0.1:8080/api/?")
+                    != "http://127.0.0.1:8080/api?")
+            {
+                Log(41, "Meting：归一化把路径斜杠 / 查询值末尾斜杠处理错了（"
+                        + Meting.NormalizeBaseUrl("http://127.0.0.1:8080/api/?token=abc/") + "）");
+                return false;
+            }
+
+            if (Meting.BuildUrl(fixedBase, MetingServer.Netease, MetingKind.Song, "591321")
+                != "http://127.0.0.1:8080/api?token=a%2Fb%2Bc&server=netease&type=song&id=591321")
+            {
+                Log(41, "Meting：固定查询参数的地址拼错了（"
+                        + Meting.BuildUrl(fixedBase, MetingServer.Netease, MetingKind.Song,
+                            "591321") + "）");
                 return false;
             }
 
@@ -81,6 +124,39 @@ namespace SmokeTest
                 !apiMedia.CoverUrl.Contains("type=pic", StringComparison.Ordinal))
             {
                 Log(41, "Meting：末尾空 ? 基地址的歌词 / 封面推导失败（" + mediaError + "）");
+                return false;
+            }
+
+            const string fixedPlayback =
+                "http://127.0.0.1:8080/api?token=a%2Fb%2Bc&server=netease&type=url&id=591321&extra=1";
+
+            if (!Meting.TryParsePlaybackUrl(fixedPlayback, out var fixedMedia, out var fixedError) ||
+                fixedMedia == null ||
+                fixedMedia.LyricsUrl
+                    != "http://127.0.0.1:8080/api?token=a%2Fb%2Bc&server=netease&type=lrc&id=591321&extra=1" ||
+                fixedMedia.CoverUrl
+                    != "http://127.0.0.1:8080/api?token=a%2Fb%2Bc&server=netease&type=pic&id=591321&extra=1" ||
+                Meting.BuildMediaVariantUrl(fixedPlayback, "song")
+                    != "http://127.0.0.1:8080/api?token=a%2Fb%2Bc&server=netease&type=song&id=591321&extra=1")
+            {
+                Log(41, "Meting：带固定查询的播放地址推导歌词 / 封面 / type=song 丢参数（"
+                        + fixedError + "）");
+                return false;
+            }
+
+            if (Meting.RedactUrlQueries("连接失败：http://127.0.0.1:8080/api?token=secret#x 结束")
+                != "连接失败：http://127.0.0.1:8080/api 结束")
+            {
+                Log(41, "Meting：错误文本里的 URL 查询参数没有脱敏");
+                return false;
+            }
+
+            if (MetingFetchResult.Fail("失败 http://example.test/api?token=secret")
+                    .Error?.Contains("secret", StringComparison.Ordinal) == true ||
+                MetingMediaResult<LyricsDocument>.Fail("失败 http://example.test/api?token=secret")
+                    .Message.Contains("secret", StringComparison.Ordinal))
+            {
+                Log(41, "Meting：错误结果构造时没有统一脱敏");
                 return false;
             }
 
@@ -243,6 +319,80 @@ namespace SmokeTest
             return true;
         }
 
+        private static bool CheckMetingFixedQueryHttp()
+        {
+            using var server = new FakeMetingServer();
+            var baseUrl = server.MetingBaseUrl + "?token=smoke-token&extra=1";
+
+            if (!MetingRequest.TryCreate(baseUrl, MetingServer.Netease, MetingKind.Song,
+                    "591321", out var request, out var error) || request == null)
+            {
+                Log(41, "Meting 固定查询 HTTP：请求创建失败（" + error + "）");
+                return false;
+            }
+
+            var fetched = Meting.FetchAsync(request).GetAwaiter().GetResult();
+
+            if (!fetched.Ok || fetched.Tracks.Count != 1 ||
+                server.Paths.All(p => !p.Contains("token=smoke-token", StringComparison.Ordinal)) ||
+                server.Paths.All(p => !p.Contains("server=netease", StringComparison.Ordinal)) ||
+                server.Paths.All(p => !p.Contains("type=song", StringComparison.Ordinal)))
+            {
+                Log(41, "Meting 固定查询 HTTP：服务请求没有带上固定参数（" + fetched.Error + "）");
+                return false;
+            }
+
+            var playback = server.MetingBaseUrl
+                           + "/?token=smoke-token&server=netease&type=url&id=591321&extra=1";
+
+            if (!Meting.TryParsePlaybackUrl(playback, out var media, out var mediaError) ||
+                media == null ||
+                !media.LyricsUrl.Contains("token=smoke-token", StringComparison.Ordinal) ||
+                !media.CoverUrl.Contains("token=smoke-token", StringComparison.Ordinal))
+            {
+                Log(41, "Meting 固定查询 HTTP：歌词 / 封面地址没有保留固定参数（" + mediaError + "）");
+                return false;
+            }
+
+            var lyrics = Meting.FetchLyricsAsync(media).GetAwaiter().GetResult();
+            var cover = Meting.FetchCoverAsync(media).GetAwaiter().GetResult();
+
+            if (!lyrics.Ok || !cover.Ok ||
+                server.Paths.All(p => !p.Contains("type=lrc", StringComparison.Ordinal) ||
+                                       !p.Contains("token=smoke-token", StringComparison.Ordinal)) ||
+                server.Paths.All(p => !p.Contains("type=pic", StringComparison.Ordinal) ||
+                                       !p.Contains("token=smoke-token", StringComparison.Ordinal)))
+            {
+                Log(41, "Meting 固定查询 HTTP：歌词 / 封面请求没有带上固定参数（"
+                        + lyrics.Message + " / " + cover.Message + "）");
+                return false;
+            }
+
+            var fallbackPlayback = server.MetingBaseUrl
+                                   + "/?token=smoke-token&server=netease&type=url&id=fallback";
+
+            if (!Meting.TryParsePlaybackUrl(fallbackPlayback, out var fallbackMedia, out mediaError) ||
+                fallbackMedia == null)
+            {
+                Log(41, "Meting 固定查询 HTTP：兜底播放地址解析失败（" + mediaError + "）");
+                return false;
+            }
+
+            var fallbackCover = Meting.FetchCoverAsync(fallbackMedia).GetAwaiter().GetResult();
+
+            if (!fallbackCover.Ok ||
+                server.Paths.All(p => !p.Contains("type=song", StringComparison.Ordinal) ||
+                                       !p.Contains("id=fallback", StringComparison.Ordinal) ||
+                                       !p.Contains("token=smoke-token", StringComparison.Ordinal)))
+            {
+                Log(41, "Meting 固定查询 HTTP：type=song 封面兜底没有带上固定参数（"
+                        + fallbackCover.Message + "）");
+                return false;
+            }
+
+            return true;
+        }
+
         private static bool CheckMetingDialog()
         {
             using var server = new FakeMetingServer();
@@ -299,6 +449,19 @@ namespace SmokeTest
                 request.BuildUrl() != server.MetingBaseUrl + "?server=netease&type=song&id=591321")
             {
                 Log(41, "Meting 窗口：地址末尾的空 ? 没有保留成直接查询");
+                return false;
+            }
+
+            dialog.SetFieldsForTest(server.MetingBaseUrl + "?token=abc%2Fdef", MetingServer.Netease,
+                MetingKind.Song, "591321");
+
+            request = dialog.BuildRequestForTest();
+
+            if (request == null ||
+                request.BuildUrl()
+                    != server.MetingBaseUrl + "?token=abc%2Fdef&server=netease&type=song&id=591321")
+            {
+                Log(41, "Meting 窗口：固定查询参数没有带进请求");
                 return false;
             }
 

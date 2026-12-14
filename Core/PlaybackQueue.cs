@@ -93,6 +93,45 @@ namespace 播放器.Core
             return false;
         }
 
+        /// <summary>
+        /// 把队里某一条的路径换成新路径（1.44.0 重新定位丢失媒体）。
+        /// <para>
+        /// 保持它在队里的位置；新路径已经在队里时只去掉旧的那条，不再制造重复。
+        /// 返回是否真的改了队列。
+        /// </para>
+        /// </summary>
+        public bool ReplacePath(string oldPath, string newPath)
+        {
+            if (string.IsNullOrEmpty(oldPath) || string.IsNullOrEmpty(newPath)) return false;
+            if (string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase)) return false;
+
+            var oldIndex = -1;
+
+            for (var i = 0; i < _paths.Count; i++)
+            {
+                if (!string.Equals(_paths[i], oldPath, StringComparison.OrdinalIgnoreCase)) continue;
+
+                oldIndex = i;
+                break;
+            }
+
+            if (oldIndex < 0) return false;
+
+            for (var i = 0; i < _paths.Count; i++)
+            {
+                if (i == oldIndex) continue;
+
+                if (string.Equals(_paths[i], newPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    _paths.RemoveAt(oldIndex);
+                    return true;
+                }
+            }
+
+            _paths[oldIndex] = newPath;
+            return true;
+        }
+
         /// <summary>清空。</summary>
         public void Clear() => _paths.Clear();
     }

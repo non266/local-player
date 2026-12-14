@@ -69,8 +69,10 @@ namespace 播放器
             }
             catch (Exception ex)
             {
-                if (!IsDisposed) SetStatus("Meting 获取失败：" + ex.Message);
-                AppLog.Swallowed("Meting 获取流程失败", ex);
+                if (!IsDisposed)
+                    SetStatus("Meting 获取失败：" + Meting.RedactUrlQueries(ex.Message));
+
+                AppLog.Swallowed("Meting 获取流程失败：" + Meting.RedactUrlQueries(ex.ToString()));
             }
         }
 
@@ -100,9 +102,9 @@ namespace 播放器
             catch (Exception ex)
             {
                 if (!IsDisposed && generation == _metingGeneration)
-                    SetStatus("Meting 获取失败：" + ex.Message);
+                    SetStatus("Meting 获取失败：" + Meting.RedactUrlQueries(ex.Message));
 
-                AppLog.Warn("Meting 获取失败", ex);
+                AppLog.Warn("Meting 获取失败：" + Meting.RedactUrlQueries(ex.ToString()));
             }
             finally
             {

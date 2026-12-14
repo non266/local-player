@@ -37,7 +37,7 @@ namespace SmokeTest
                     OnlineLookup = true,
                     LrcApiBaseUrl = "http://127.0.0.1:28883/",
                     LrcApiToken = "  smoke-token  ",
-                    MetingBaseUrl = "https://api.injahow.cn/meting/"
+                    MetingBaseUrl = "https://api.injahow.cn/meting/?token=a%2Fb%2Bc"
                 };
 
                 source.SaveTo(file);
@@ -68,7 +68,8 @@ namespace SmokeTest
                 if (!loaded.OnlineLookup) problems.Add("OnlineLookup");
                 if (loaded.LrcApiBaseUrl != "http://127.0.0.1:28883") problems.Add("LrcApiBaseUrl");
                 if (loaded.LrcApiToken != "smoke-token") problems.Add("LrcApiToken");
-                if (loaded.MetingBaseUrl != "https://api.injahow.cn/meting") problems.Add("MetingBaseUrl");
+                if (loaded.MetingBaseUrl != "https://api.injahow.cn/meting?token=a%2Fb%2Bc")
+                    problems.Add("MetingBaseUrl");
 
                 if (problems.Count > 0)
                 {

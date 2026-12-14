@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using 播放器.Core;
+using 播放器.Ui;
+
+namespace 播放器
+{
+    /// <summary>
+    /// 丢失媒体重新定位（1.44.0）：右键入口、调用窗口、核对后换路径。
+    /// 窗口只负责把「找到哪儿」交给主窗体；真正的模型修改 / 历史 / 队列都在这里。
+    /// </summary>
+    public partial class MainForm
+    {
+        private ToolStripMenuItem? _cmsRelocateMedia;
+
+        /// <summary>测试用：右键菜单里的「重新定位丢失的媒体」。</summary>
+        internal ToolStripMenuItem? MenuRelocateMedia => _cmsRelocateMedia;
+
+        /// <summary>
+        /// 在右键菜单里加「重新定位丢失的媒体…」。与「找出重复项 / 移除重复项」同一做法，
+        /// 运行时插在它们后面，不改 Designer。
+        /// </summary>
+        private void ConfigureRelocateMediaMenu()
+        {
+            if (_cmsRelocateMedia != null) return;
+
+            _cmsRelocateMedia = new ToolStripMenuItem("重新定位丢失的媒体…")
+            {
+                Name = "cmsRelocateMedia",
+                ToolTipText = "只检查本地媒体：按所选文件夹里的唯一同名文件改路径，可撤销；不移动 / 删除文件"
+            };
+
+            _cmsRelocateMedia.Click += (s, e) => ShowRelocateMediaDialog();
+
+            var anchor = _cmsRemoveDuplicates;
+            var index = anchor == null ? -1 : contextMenuPlaylist.Items.IndexOf(anchor);
+
+            if (index < 0) contextMenuPlaylist.Items.Add(_cmsRelocateMedia);
+            else contextMenuPlaylist.Items.Insert(index + 1, _cmsRelocateMedia);
+        }
+
+        private void ShowRelocateMediaDialog()
+        {
+            if (_playlist.Count == 0)
+            {
+                SetStatus("播放列表是空的，没有需要重新定位的媒体");
+                return;
+            }
+
+            var snapshot = _playlist.Items.ToList();
+            var selected = RelocateMediaDialog.Show(this, _palette, snapshot);
+
+            if (selected == null || selected.Count == 0) return;
+
+            ApplyRelocations(selected);
+        }
+
+        /// <summary>测试用：跳过模态窗口，直接走与「应用」相同的核对 / 提交路径。</summary>
+        internal int ApplyRelocationsForTest(IReadOnlyList<RelocationCandidate> candidates) =>
+            ApplyRelocations(candidates);
+
+        private int ApplyRelocations(IReadOnlyList<RelocationCandidate> candidates)
+        {
+            if (candidates == null || candidates.Count == 0) return 0;
+
+            var accepted = new Dictionary<int, string>();
+            var oldPaths = new Dictionary<int, string>();
+            var seen = new HashSet<int>();
+            var existing = new HashSet<string>(
+                _playlist.GetPaths(), StringComparer.OrdinalIgnoreCase);
+            var playing = _engine.CurrentPath;
+            var skipped = 0;
+            var duplicateTargets = 0;
+
+            foreach (var candidate in candidates)
+            {
+                var missing = candidate?.Missing;
+                var newPath = candidate?.NewPath;
+
+                if (missing == null || !seen.Add(missing.Index))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (missing.Index < 0 || missing.Index >= _playlist.Count ||
+                    !string.Equals(
+                        _playlist.Items[missing.Index].FilePath,
+                        missing.OldPath,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(newPath) ||
+                    string.Equals(missing.OldPath, newPath, StringComparison.OrdinalIgnoreCase) ||
+                    MediaFormats.IsLocationUri(newPath) ||
+                    MediaFormats.IsNetworkPath(newPath) ||
+                    string.Equals(playing, missing.OldPath, StringComparison.OrdinalIgnoreCase) ||
+                    File.Exists(missing.OldPath) ||
+                    !File.Exists(newPath))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                accepted[missing.Index] = newPath!;
+                oldPaths[missing.Index] = missing.OldPath;
+
+                if (existing.Contains(newPath!)) duplicateTargets++;
+            }
+
+            if (accepted.Count == 0)
+            {
+                SetStatus("没有可应用的重新定位（目标文件不存在，或播放列表已经变化）");
+                return 0;
+            }
+
+            var applied = 0;
+
+            BeginPlaylistEdit(PlaylistEditKind.Relocation);
+            var success = false;
+            try
+            {
+                applied = _playlist.ReplacePaths(accepted);
+                success = applied > 0;
+
+                if (applied > 0)
+                {
+                    var queued = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var pair in oldPaths)
+                        queued[pair.Value] = accepted[pair.Key];
+
+                    _playback.ReplaceQueuedPaths(queued);
+                    _scanner.Enqueue(accepted.Values);
+                }
+            }
+            finally
+            {
+                EndPlaylistEdit(success);
+            }
+
+            if (applied == 0)
+            {
+                SetStatus("没有可应用的重新定位");
+                return 0;
+            }
+
+            var parts = new List<string>
+            {
+                "已重新定位 " + applied + " 项（Ctrl+Z 可撤销）"
+            };
+
+            if (skipped > 0) parts.Add("跳过 " + skipped + " 项");
+            if (duplicateTargets > 0)
+                parts.Add(duplicateTargets + " 项的新路径已在列表中，可用「移除重复项」清理");
+
+            SetStatus(string.Join("；", parts));
+            UpdateWindowTitle();
+
+            return applied;
+        }
+    }
+}

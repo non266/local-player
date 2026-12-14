@@ -91,7 +91,11 @@ namespace 播放器.Core
         /// <see cref="Meting.TestBaseUrl"/>，由「从 Meting 获取…」窗口里的按钮填入；
         /// 只有用户点「获取并加入」才会联网。
         /// </para>
-        /// <para>不是凭据，按普通明文保存；地址里不允许账号口令（见 <see cref="Meting.LooksLikeBaseUrl"/>）。</para>
+        /// <para>
+        /// 按普通明文保存；地址里不允许账号口令（见 <see cref="Meting.LooksLikeBaseUrl"/>）。
+        /// 1.44.0 起地址可以带自己的查询参数，这些参数也会明文写进设置 / 设置方案导出——
+        /// 用令牌当固定参数时要明白这一点。
+        /// </para>
         /// </summary>
         public string MetingBaseUrl { get; set; } = string.Empty;
 

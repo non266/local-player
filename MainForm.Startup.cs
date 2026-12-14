@@ -142,6 +142,9 @@ namespace 播放器
             // 1.7.0 F4：「找出重复项」是运行时插进右键菜单的（不改 Designer）
             ConfigureFindDuplicatesMenu();
 
+            // 1.44.0：重新定位丢失的媒体。菜单项插在「移除重复项」之后。
+            ConfigureRelocateMediaMenu();
+
             // 1.32.0 / 1.33.0：撤销移除 / 清空也是运行时插进右键菜单的。
             ConfigurePlaylistUndoMenu();
 

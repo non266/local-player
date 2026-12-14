@@ -226,6 +226,49 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 成批把条目换到新路径（1.44.0「重新定位丢失的媒体」）。
+        /// <para>
+        /// 保留位置、<see cref="PlaylistItem.AddedOrder"/>、标题 / 歌手；换路径后时长要重新读，
+        /// 旧的错误标记也不成立，所以这两样清空。整批只触发一次内容事件；索引越界 / 空路径 /
+        /// 与旧路径相同的项直接跳过。这里不检查文件是否存在——调用方必须先用真实磁盘核对过。
+        /// </para>
+        /// </summary>
+        public int ReplacePaths(IReadOnlyDictionary<int, string> replacements)
+        {
+            if (replacements == null || replacements.Count == 0) return 0;
+
+            var changes = new List<(int Index, string Path)>();
+
+            foreach (var pair in replacements.OrderBy(p => p.Key))
+            {
+                if (pair.Key < 0 || pair.Key >= _items.Count) continue;
+                if (string.IsNullOrWhiteSpace(pair.Value)) continue;
+
+                var old = _items[pair.Key];
+                if (string.Equals(old.FilePath, pair.Value, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                changes.Add((pair.Key, pair.Value));
+            }
+
+            if (changes.Count == 0) return 0;
+
+            foreach (var (index, path) in changes)
+            {
+                var old = _items[index];
+
+                _items[index] = new PlaylistItem(path, old.Title, old.Artist)
+                {
+                    AddedOrder = old.AddedOrder
+                };
+            }
+
+            RebuildIndex();
+            OnContentChanged();
+            return changes.Count;
+        }
+
+        /// <summary>
         /// 移除指定索引。若移除的是当前项，则当前索引回到 -1（由调用方决定是否停止播放）。
         /// </summary>
         public void RemoveAt(int index)

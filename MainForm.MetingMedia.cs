@@ -196,10 +196,13 @@ namespace 播放器
             }
             catch (Exception ex)
             {
-                if (!IsDisposed && generation == _metingMediaGeneration)
-                    ReportMetingMediaFailure("Meting 封面 / 歌词失败：" + ex.Message, silent);
+                var safe = Meting.RedactUrlQueries(ex.ToString());
 
-                AppLog.Warn("Meting 封面 / 歌词失败", ex);
+                if (!IsDisposed && generation == _metingMediaGeneration)
+                    ReportMetingMediaFailure(
+                        "Meting 封面 / 歌词失败：" + Meting.RedactUrlQueries(ex.Message), silent);
+
+                AppLog.Warn("Meting 封面 / 歌词失败：" + safe);
             }
             finally
             {

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 // Meting 在线音乐：把"平台 + 单曲 / 歌单 ID"换成播放地址。
 //
@@ -105,7 +106,8 @@ namespace 播放器.Core
             if (!Meting.LooksLikeBaseUrl(normalizedBase))
             {
                 error = "Meting API 地址看起来不对：要以 http:// 或 https:// 开头，"
-                        + "末尾可以带一个空 ?；不要带账号口令、其它查询参数或 # 后面的内容";
+                        + "可以带自己的查询参数；不要带账号口令或 # 后面的内容，"
+                        + "查询里也不要写 server / type / id（这三个由程序填写）";
                 return false;
             }
 
@@ -158,7 +160,7 @@ namespace 播放器.Core
             new MetingFetchResult(tracks, skipped, truncated, null);
 
         internal static MetingFetchResult Fail(string error, int skipped = 0) =>
-            new MetingFetchResult(null, skipped, false, error);
+            new MetingFetchResult(null, skipped, false, Meting.RedactUrlQueries(error));
     }
 
     /// <summary>
@@ -207,8 +209,11 @@ namespace 播放器.Core
             kind == MetingKind.Playlist ? "歌单" : "单曲";
 
         /// <summary>
-        /// 把用户填的地址收拾成内部形式：补协议、去尾部斜杠。
+        /// 把用户填的地址收拾成内部形式：补协议、去路径尾部斜杠。
         /// <para>这里没有默认值；空串就是空串。</para>
+        /// <para>
+        /// 只裁 <c>? 之前</c> 的路径：查询值末尾的 <c>/</c> 是值的一部分，不能跟着裁。
+        /// </para>
         /// </summary>
         public static string NormalizeBaseUrl(string? baseUrl)
         {
@@ -216,16 +221,46 @@ namespace 播放器.Core
 
             if (text.Length == 0) return string.Empty;
 
-            if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
+            if (!text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                !HasExplicitScheme(text))
+                text = "https://" + text;
 
-            return text.TrimEnd('/');
+            var question = text.IndexOf('?');
+
+            if (question < 0) return text.TrimEnd('/');
+
+            return text[..question].TrimEnd('/') + text[question..];
+        }
+
+        /// <summary>
+        /// 开头是不是已经写了某种协议（<c>ftp://</c>、<c>mailto:</c> 这类）。
+        /// 只看第一个冒号之前，避免把查询值里的 <c>http://</c> 当成协议。
+        /// </summary>
+        private static bool HasExplicitScheme(string text)
+        {
+            var colon = text.IndexOf(':');
+
+            if (colon <= 0 || colon + 2 >= text.Length) return false;
+            if (text[colon + 1] != '/' || text[colon + 2] != '/') return false;
+            if (!char.IsAsciiLetter(text[0])) return false;
+
+            for (var i = 1; i < colon; i++)
+            {
+                var ch = text[i];
+                if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('+' or '-' or '.'))
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>
         /// 地址是否像一个能用的 Meting 服务：只接受 http/https，拒绝账号口令与 fragment。
         /// <para>
-        /// 末尾允许一个空的 <c>?</c>（有些自建服务写成 <c>http://ip/api?</c>，由它开始接查询参数）；
-        /// 但不接受带内容的 query。和 LrcApi 一样要求主机名是 ASCII 的字母数字 / 点 /
+        /// 允许自带的固定查询参数（<c>http://ip/api?token=…</c>）；空 <c>?</c> 也允许。
+        /// 查询里不能再写 <c>server</c> / <c>type</c> / <c>id</c>：这三个由程序追加，
+        /// 重复了服务端取哪个值就说不清。和 LrcApi 一样要求主机名是 ASCII 的字母数字 / 点 /
         /// 短横线 / 端口那一套；<c>Uri.TryCreate</c> 会把 "https://这不是地址" 也认成
         /// 一个国际化域名，不能只靠它。
         /// </para>
@@ -235,7 +270,10 @@ namespace 播放器.Core
             var text = NormalizeBaseUrl(baseUrl);
 
             if (text.Length == 0 || text.Length > MaximumBaseUrlLength) return false;
-            if (text.Contains(' ') || text.Contains('\t')) return false;
+            foreach (var ch in text)
+            {
+                if (char.IsWhiteSpace(ch)) return false;
+            }
 
             if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return false;
 
@@ -243,15 +281,15 @@ namespace 播放器.Core
             if (uri.Host.Length == 0) return false;
             if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
 
-            // 只放开“末尾一个空 ?”。Uri.Query 对 http://ip/api? 返回 "?"，不是空串，
-            // 所以要同时看文本结尾，不能只看 uri.Query。
-            var emptyQueryMarker = text.EndsWith("?", StringComparison.Ordinal);
-
-            if (!string.IsNullOrEmpty(uri.Query) &&
-                !(emptyQueryMarker && uri.Query == "?"))
-                return false;
-
             if (!string.IsNullOrEmpty(uri.Fragment)) return false;
+
+            // 自己看原始文本：Uri.Query 会重新拼一遍，判断「空 ?」/ 保留参数时不如原文可靠。
+            if (text.Contains('#')) return false;
+
+            var question = text.IndexOf('?');
+
+            if (question >= 0 && !MetingQuery.IsValidFixedQuery(text[(question + 1)..]))
+                return false;
 
             foreach (var ch in uri.Host)
             {
@@ -298,14 +336,44 @@ namespace 播放器.Core
 
             var builder = new StringBuilder(root);
 
-            // http://ip/api? 的 ? 已经就位，直接接 server=…；
-            // 其它地址保持 1.41 / 1.42 的 /?server=… 形状。
-            builder.Append(root.EndsWith("?", StringComparison.Ordinal) ? string.Empty : "/?");
+            // 无查询：保持 1.41 / 1.42 的 /?server=…；
+            // 空 ?：已经就位，直接接 server=…；
+            // 有固定参数：接在已有查询后面，不能把别人的参数冲掉。
+            var question = root.IndexOf('?');
+
+            if (question < 0)
+                builder.Append("/?");
+            else if (question < root.Length - 1)
+                builder.Append('&');
+
             builder.Append("server=").Append(ServerValue(server));
             builder.Append("&type=").Append(KindValue(kind));
             builder.Append("&id=").Append(Uri.EscapeDataString(cleanId));
 
             return builder.ToString();
+        }
+
+        private static readonly Regex UrlInText = new Regex(
+            "https?://[^\\s\"'<>]+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 把文本里出现的 http(s) 地址的 query / fragment 去掉，只留下 scheme、主机和路径。
+        /// <para>
+        /// 只用于**错误文本和日志**：地址里的固定查询可能有令牌，网络异常常把完整 URL
+        /// 写进异常消息。请求本身仍然带着原参数发出去。
+        /// </para>
+        /// </summary>
+        internal static string RedactUrlQueries(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+
+            return UrlInText.Replace(text, match =>
+            {
+                var value = match.Value;
+                var cut = value.IndexOfAny(new[] { '?', '#' });
+                return cut < 0 ? value : value[..cut];
+            });
         }
 
         /// <summary>

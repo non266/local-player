@@ -259,6 +259,26 @@ namespace 播放器.Core
         public PlaybackQueue Queue => _queue;
 
         /// <summary>
+        /// 把「下一首播放」队列里的旧路径换成新路径（1.44.0 重新定位丢失媒体）。
+        /// 不碰播放列表、不恢复不保存；改了就通知宿主刷新 ▶ 标记。
+        /// </summary>
+        public int ReplaceQueuedPaths(IReadOnlyDictionary<string, string> replacements)
+        {
+            if (replacements == null || replacements.Count == 0) return 0;
+
+            var changed = 0;
+
+            foreach (var pair in replacements)
+            {
+                if (_queue.ReplacePath(pair.Key, pair.Value)) changed++;
+            }
+
+            if (changed > 0) QueueChanged?.Invoke(this, EventArgs.Empty);
+
+            return changed;
+        }
+
+        /// <summary>
         /// 播放指定索引；若该项不可播放则自动顺延，整轮都不可用时停止。
         /// <para>
         /// <paramref name="keepCurrent"/> 为 true 时<b>不动播放列表的当前项</b>：

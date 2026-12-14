@@ -75,7 +75,7 @@ namespace 播放器.Core
             new MetingMediaResult<T>(value, message);
 
         public static MetingMediaResult<T> Fail(string message) =>
-            new MetingMediaResult<T>(null, message);
+            new MetingMediaResult<T>(null, Meting.RedactUrlQueries(message));
     }
 
     public static partial class Meting
@@ -168,7 +168,7 @@ namespace 播放器.Core
 
         /// <summary>
         /// 把播放地址的 <c>type</c> 换成 <paramref name="type"/>（只接受 lrc / pic），
-        /// 保留服务地址的 scheme / host / port / path 与 <c>server</c> / <c>id</c>。
+        /// 保留服务地址的 scheme / host / port / path，以及自己的固定查询参数。
         /// </summary>
         public static string BuildMediaUrl(string? playbackUrl, string type)
         {
@@ -176,9 +176,25 @@ namespace 播放器.Core
                 !string.Equals(type, "pic", StringComparison.OrdinalIgnoreCase))
                 return string.Empty;
 
+            return BuildMediaVariantUrl(playbackUrl, type.ToLowerInvariant());
+        }
+
+        /// <summary>
+        /// 服务内部用：把 Meting 播放地址的 <c>type</c> 换成 <paramref name="type"/>。
+        /// <para>
+        /// 除了 lrc / pic，还要拼 <c>type=song</c> 做封面兜底。不能经过
+        /// <c>UriBuilder.Query</c> 或「只取路径再 BuildUrl」：前者会重写别人的固定参数，
+        /// 后者会把 <c>http://ip/api?token=…</c> 变成另一个路径。
+        /// </para>
+        /// </summary>
+        internal static string BuildMediaVariantUrl(string? playbackUrl, string type)
+        {
             var clean = NormalizeTrackUrl(playbackUrl);
 
-            if (clean.Length == 0 || !Uri.TryCreate(clean, UriKind.Absolute, out var uri))
+            if (clean.Length == 0)
+                return string.Empty;
+
+            if (!Uri.TryCreate(clean, UriKind.Absolute, out var uri))
                 return string.Empty;
 
             if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
@@ -187,11 +203,21 @@ namespace 播放器.Core
             if (uri.Host.Length == 0 || !string.IsNullOrEmpty(uri.UserInfo))
                 return string.Empty;
 
+            // Fragment 不属于请求；保留原始路径和查询，不经过 UriBuilder 重排。
+            var noFragment = clean;
+            var hash = noFragment.IndexOf('#');
+
+            if (hash >= 0) noFragment = noFragment[..hash];
+
+            var question = noFragment.IndexOf('?');
+            var query = question >= 0 ? noFragment[(question + 1)..] : string.Empty;
+            var pathAndAuthority = question >= 0 ? noFragment[..question] : noFragment;
+
             Dictionary<string, string> values;
 
             try
             {
-                values = ParseQuery(uri.Query.TrimStart('?'));
+                values = ParseQuery(query);
             }
             catch (Exception)
             {
@@ -209,15 +235,10 @@ namespace 播放器.Core
 
             if (id.Length == 0) return string.Empty;
 
-            var builder = new UriBuilder(uri)
-            {
-                Query = "server=" + Uri.EscapeDataString(ServerValue(server))
-                        + "&type=" + type.ToLowerInvariant()
-                        + "&id=" + Uri.EscapeDataString(id),
-                Fragment = string.Empty
-            };
+            var rebuilt = MetingQuery.RebuildWith(
+                query, ServerValue(server), type.ToLowerInvariant(), id);
 
-            return builder.Uri.AbsoluteUri;
+            return pathAndAuthority + "?" + rebuilt;
         }
 
         /// <summary>

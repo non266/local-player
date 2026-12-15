@@ -145,7 +145,7 @@ namespace SmokeTest
 
                 using (var incomplete = new RelocateMediaDialog(
                            missingOne,
-                           scanner: (folder, token, progress) =>
+                           scanner: (folder, remaining, token, progress) =>
                                new RelocationFolderScan(
                                    new[] { Path.Combine(newRoot, "sub", "Unique.MP3") },
                                    truncated: true, cancelled: false, error: null),
@@ -180,7 +180,7 @@ namespace SmokeTest
                 // 运行中再点同一个按钮 = 取消查找；取消后不应用。
                 using (var cancel = new RelocateMediaDialog(
                            missingOne,
-                           scanner: (folder, token, progress) =>
+                           scanner: (folder, remaining, token, progress) =>
                            {
                                while (!token.IsCancellationRequested) Thread.Sleep(10);
 

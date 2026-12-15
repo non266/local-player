@@ -7,13 +7,19 @@ namespace SmokeTest
         private static bool CheckPlaylistCleanup()
         {
             if (!CheckPlaylistCleanupCore()) return false;
+            if (!CheckRelocationScopeCore()) return false;
+            if (!CheckRelocationChoiceDialog()) return false;
+            if (!CheckRelocationMultiRootDialog()) return false;
+            if (!CheckRelocationSecondRootFailure()) return false;
+            if (!CheckRelocationManualChoiceMainForm()) return false;
             if (!CheckRelocateDialog()) return false;
             if (!CheckPlaylistRelocationMainForm()) return false;
             if (!CheckRemoveDuplicatesMainForm()) return false;
 
             Log(42, "播放列表整理正常：重复项按本地路径 / URL 大小写正确判定，一键删除保留第一项且可撤销、"
-                    + "正在播放不中断；丢失媒体只查本地、唯一同名匹配、路径 / 标题 / 歌手 / 顺序保持、"
-                    + "队列跟随、旧路径可撤销恢复，未找到 / 同名多份 / 扫描不完整不应用");
+                    + "正在播放不中断；丢失媒体只查本地、可累计多个搜索目录并手选同名候选，"
+                    + "路径 / 标题 / 歌手 / 顺序保持、队列跟随、旧路径可撤销恢复，"
+                    + "未选 / 未找到 / 扫描不完整不应用");
             return true;
         }
 
@@ -241,7 +247,8 @@ namespace SmokeTest
 
                 var bogus = new RelocationCandidate(
                     missing.Items[0], RelocationMatchKind.Unique,
-                    Path.Combine(root, "not-there.wav"), 1);
+                    new[] { Path.Combine(root, "not-there.wav") },
+                    Path.Combine(root, "not-there.wav"));
 
                 if (form.ApplyRelocationsForTest(new[] { bogus }) != 0 ||
                     !string.Equals(model.Items[index].FilePath, oldPath, StringComparison.OrdinalIgnoreCase))

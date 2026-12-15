@@ -421,6 +421,20 @@ Assert-Absent "README.md" $readme "带固定查询参数的地址仍不支持" "
 Assert-Absent "docs\介绍.md" $intro "带固定查询参数的地址暂不支持" "1.44.0 起固定查询参数支持，旧口径不能留着"
 Assert-Absent "docs\参考手册.md" $reference "带固定查询参数（如 `?token=…`）的地址仍不支持" "1.44.0 起固定查询参数支持，旧口径不能留着"
 
+# 1.45.0：重新定位二期（多搜索目录 / 同名多份人工选择）。
+Assert-Contains "README.md" $readme "重新定位二期（1.45.0）" "README 要写重新定位二期"
+Assert-Contains "README.md" $readme "多个互不重叠的本地文件夹" "README 要写多搜索目录"
+Assert-Contains "docs\介绍.md" $intro "重新定位二期（1.45.0）" "介绍要写重新定位二期"
+Assert-Contains "docs\参考手册.md" $reference "重新定位二期（1.45.0）" "参考手册要写重新定位二期"
+Assert-Contains "docs\维护手册.md" $manual "B63" "维护手册要补 B63"
+Assert-Contains "CHANGELOG.md" $changelog "1.45.0" "CHANGELOG 要写 1.45.0"
+Assert-Contains "CHANGELOG.md" $changelog "重新定位二期" "CHANGELOG 要写重新定位二期"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "重新定位二期（1.45.0）" "ARCHITECTURE 要写重新定位二期"
+Assert-Absent "README.md" $readme "一次只选一个文件夹" "1.45.0 起支持多个搜索目录，旧口径不能留着"
+Assert-Absent "README.md" $readme "**唯一的同名文件**" "1.45.0 起同名多份可人工选择，旧口径不能留着"
+Assert-Absent "docs\介绍.md" $intro "同名多份 / 未找到 / 网络 / 流 / 光盘不应用" "1.45.0 起同名多份可人工选择，旧口径不能留着"
+Assert-Absent "docs\参考手册.md" $reference "按**完整文件名唯一匹配**" "1.45.0 起同名多份可人工选择，旧口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

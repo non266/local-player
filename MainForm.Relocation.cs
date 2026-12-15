@@ -9,7 +9,8 @@ using 播放器.Ui;
 namespace 播放器
 {
     /// <summary>
-    /// 丢失媒体重新定位（1.44.0）：右键入口、调用窗口、核对后换路径。
+    /// 丢失媒体重新定位（1.44.0；1.45.0 起窗口可累计多个搜索文件夹并手选同名候选）：
+    /// 右键入口、调用窗口、核对后换路径。
     /// 窗口只负责把「找到哪儿」交给主窗体；真正的模型修改 / 历史 / 队列都在这里。
     /// </summary>
     public partial class MainForm
@@ -30,7 +31,8 @@ namespace 播放器
             _cmsRelocateMedia = new ToolStripMenuItem("重新定位丢失的媒体…")
             {
                 Name = "cmsRelocateMedia",
-                ToolTipText = "只检查本地媒体：按所选文件夹里的唯一同名文件改路径，可撤销；不移动 / 删除文件"
+                ToolTipText = "只检查本地媒体：可添加多个文件夹，按同名文件改路径（同名多份可手动选择），"
+                              + "可撤销；不移动 / 删除文件"
             };
 
             _cmsRelocateMedia.Click += (s, e) => ShowRelocateMediaDialog();

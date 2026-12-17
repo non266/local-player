@@ -74,6 +74,8 @@ namespace 播放器
 
         bool IWindowSurfaceHost.IsPlaying => _engine.IsPlaying;
 
+        float IWindowSurfaceHost.PlaybackRate => _engine.Rate;
+
         string? IWindowSurfaceHost.CurrentTrackPath => _track.Path;
 
         MediaTags? IWindowSurfaceHost.CurrentTrackTags => _track.Tags;

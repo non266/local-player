@@ -9,18 +9,23 @@
 
 ## 1. 现状（数字是量出来的，不是估的）
 
-1.45.0 新增 `Core/RelocationScope` / `Ui/RelocationChoiceDialog` 两个产品文件与两个测试分部，
-仍是第 37 个运行步骤 / 第 42 项检查；详情见 §64。
+1.46.0 新增 `Core/PlaybackRate` / `MainForm.PlaybackRate` 两个产品文件与
+`Program.PlaybackRate` / `Program.PlaybackRate.Fullscreen` 两个测试分部，仍是
+第 37 个运行步骤 / 第 42 项检查；详情见 §65。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 70,527 行 / **254 个文件** |
-| `Core/` | 26,177 行 / 117 个文件 |
-| `Ui/` | 25,629 行 / 86 个文件 |
-| `MainForm*` 这一族 partial | 18,644 行 / **50 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 44,235 行 / 124 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 70,830 行 / **256 个文件** |
+| `Core/` | 26,258 行 / 118 个文件 |
+| `Ui/` | 25,711 行 / 86 个文件 |
+| `MainForm*` 这一族 partial | 18,784 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 44,911 行 / 126 个文件 |
 
-> 数字最后一次量是在 **2026-12-15（1.45.0：重新定位二期）**。
+> 数字最后一次量是在 **2026-12-18（1.46.0：倍速快捷键 + 全屏倍速显示）**。
+>
+> 1.45.0 那一版的记录（2026-12-15：重新定位二期）：
+> 新增 `Core/RelocationScope` / `Ui/RelocationChoiceDialog` 两个产品文件与两个测试分部，
+> 仍是第 37 个运行步骤 / 第 42 项检查；详情见 §64。
 >
 > 1.44.0 那一版的记录（2026-12-14：Meting 固定查询参数 / 丢失媒体重新定位 / 一键去重）：
 > 1.44.0 新增 `Core/Meting.Query` / `Core/PlaylistRelocation` / `Ui/RelocateMediaDialog` /
@@ -1042,7 +1047,7 @@ F4 在 `Program.MainForm.Duplicates.cs`——没让 `Program.MainForm.Playlist.c
 | | `PlaylistWorkspace` | 列表模型、插播队列、排序依据、筛选词；`Matches` 保留 OrdinalIgnoreCase（土耳其语区规则） |
 | | `MediaSession`（原 `TrackLyricsSession`） | 当前曲目的路径 / 标签 / 歌词 / 封面 / 歌词偏移 / 标签版本号 |
 | | `HistoryService` | `PlaybackHistory` + `PerFileAdjustments` + 每 100 拍后台落盘；关掉"记住位置"仍 `MarkPlayed` |
-| `Ui`（WinForms 零件 + 界面模块） | `PlayerCommand` / `CommandBinder` | 33 条命令、34 个快捷键、F1 帮助正文、菜单 / 工具条绑定 |
+| `Ui`（WinForms 零件 + 界面模块） | `PlayerCommand` / `CommandBinder` | 36 条命令、37 个快捷键、F1 帮助正文、菜单 / 工具条绑定 |
 | | `WindowSurfaceController` | 视频 / 音频 / 迷你三种形态互斥切换、各自的几何、全屏入口、形态变化通知 |
 | | `VideoWindowModule` / `AudioWindowModule` / `FullscreenModule` | 三种形态各自的外壳、卡片、全屏进度条生命周期 |
 | | `MiniPlayerView` / `NowPlayingView` / `FullscreenProgressBar` / `PlaybackControls` | 看得见的零件 |
@@ -1066,8 +1071,10 @@ F4 在 `Program.MainForm.Duplicates.cs`——没让 `Program.MainForm.Playlist.c
 ### 18.3 命令层为什么只收"命令"
 
 判据：**一个动作出现在 ≥2 个宿主上，或者有快捷键**，才进 `PlayerCommandCatalog`。
-因此主题 / 倍速 / 画面比例 / 循环模式 / 音轨与字幕轨子菜单没有搬（单宿主或纯设置），
-它们仍由各自的处理器维护；`Ui/PlayerCommand.cs` 放在 `Ui` 而不是 `Core`，
+因此主题 / 画面比例 / 循环模式 / 音轨与字幕轨子菜单没有搬（单宿主或纯设置），
+它们仍由各自的处理器维护；倍速的**六个单选档位**同样留在菜单，
+1.46.0 只把有快捷键的「加一档 / 减一档 / 恢复」三个动作放进目录。
+`Ui/PlayerCommand.cs` 放在 `Ui` 而不是 `Core`，
 是因为它要用 `Keys`（WinForms 类型），而 `Core` 一直不引用 WinForms。
 
 ### 18.4 这一轮没做的事
@@ -2612,3 +2619,44 @@ ThumbnailQueue（专用线程）
 - **12 条有效变异全部变红**：范围前缀误判 / 剩余预算 0 放行 / 只保留新根文件 / 同名自动取第一项 /
   唯一变多份保留旧勾选 / 重算忽略人工选择 / 未选同名可勾 / `CanApply` 只认 Unique /
   清除范围不清根 / 失败清掉旧结果 / 候选窗口无选择也可用 / 主窗体只接受 Unique。
+
+## 65. 倍速快捷键与全屏倍速显示（1.46.0）
+
+### 65.1 命令与倍速档位
+
+- 新增 `Core/PlaybackRate`：六个有序档位（0.5 / 0.75 / 1.0 / 1.25 / 1.5 / 2.0）、正常值 1.0、
+  带 **0.01 容差**的 `TryFaster` / `TrySlower`。只取严格相邻的一档，不环绕、不跨档；
+  当前值不在六档内时不自动归整，按它上 / 下的第一档走；没有下一档时返回假并保留当前值。
+- `PlayerCommandId` 增加 `RateUp` / `RateDown` / `RateReset`，默认键分别是
+  `Ctrl+↑` / `Ctrl+↓` / `Ctrl+0`，归「播放控制」，可用性恒真（与六个预设菜单项一样，
+  没媒体也能先设好）。命令目录从 33 条 / 34 个键变成 **36 条 / 37 个键**。
+- 六个单选档位**仍是设置**，不搬进命令目录；只有有快捷键的三个动作进来。
+  `MainForm.PlaybackRate` 负责把三个动作插到「播放速度」菜单顶部、在动作后放分隔线，
+  并用 `PlaybackRate.Presets` 这一份表统一六个预设菜单项的点击与勾选。`SetRate` 仍是引擎 /
+  设置 / 状态栏 / 菜单勾选的唯一写入口，`ResetRate` 走它；加减档由 `StepRate` 查表，
+  到边界只写状态说明与点亮全屏浮条，不写引擎。旧的六行菜单接线从 `WireEvents` 移走，
+  动作菜单项由 `BindCommand` 接入命令层，改键后菜单键串与 F1 随目录更新。
+- 不新增设置字段，`ShortcutOverrides` 格式和已有条目都不变；三个新默认键只属于新命令。
+  若旧配置曾用手改键把同名键给别的命令，打开快捷键设置仍按现有撞车校验提示，本轮不自动迁移。
+
+### 65.2 全屏浮条
+
+- `IWindowSurfaceHost` 增加只读 `PlaybackRate`（主窗体返回 `_engine.Rate`），让全屏模块
+  仍不需要拿引擎，只从宿主读当前值。
+- `FullscreenProgressBar` 第一行右侧增加只读倍速标签，文字为 `倍速 X×`（`0.##` 规则）；
+  按文字量宽重排，字号跟随现有 DPI 缩放，颜色跟随 `ThemePalette.TransportFore`，加入悬停追踪。
+  它不参与焦点、不拦鼠标、不提供点击 / 滚轮动作，也不增加浮条高度。
+- `FullscreenModule.ShowBar` 每次创建 / 显示浮条时用宿主当前倍速刷新标签；
+  新增 `ShowRateFeedback(rate)`，只在全屏且有媒体时 `ShowBar` 再写入传入的速度。
+  `WindowSurfaceController` 暴露同名薄委托；倍速命令成功后、以及到边界没改成功时都调用它。
+  因此刚被空闲计时收起的浮条会因改速重新出现，空闲规则仍是原来的 2.5 秒，没有新定时器。
+- 边界原因仍只有窗口状态栏那一句（全屏不可见）；浮条只保证显示当前倍速并亮起。
+
+### 65.3 测试
+
+- 新增 `Program.PlaybackRate`（规则 / 目录 / 主窗体的快捷键与菜单 / 自定义键）与
+  `Program.PlaybackRate.Fullscreen`（96 / 120 DPI 版式与主题、全屏里的读数 / 自动点亮 / 边界）。
+  分别挂在现有第 22 / 36 / 13 项里，**仍是 37 个运行步骤 / 42 项检查**。
+- 未新增设置字段，设置仍 **7 组 / 98 项**；未改 m3u / 会话快照 / `online-cache` /
+  安装器 / 依赖。
+- 全量验收与变异结果见 1.46.0 计划与 CHANGELOG；本节的数字由 `docs-check` 现读。

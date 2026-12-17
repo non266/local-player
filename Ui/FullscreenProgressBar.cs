@@ -36,6 +36,7 @@ namespace 播放器.Ui
 
         private readonly Label _current;
         private readonly Label _total;
+        private readonly Label _rate;
         private readonly FlatSlider _slider;
         private readonly PlaybackControls _transport;
         private readonly Timer _idle;
@@ -73,6 +74,17 @@ namespace 播放器.Ui
                 AutoSize = false,
                 TextAlign = ContentAlignment.MiddleRight,
                 Text = "--:--:--",
+                BackColor = Color.Transparent,
+                ForeColor = Color.Gainsboro
+            };
+
+            // 1.46.0：全屏时状态栏收起来了，浮条上要一直看得到当前倍速。
+            // 只读显示——改速度仍靠快捷键 / 菜单，这里不做点击或滚轮动作。
+            _rate = new Label
+            {
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleRight,
+                Text = "倍速 1×",
                 BackColor = Color.Transparent,
                 ForeColor = Color.Gainsboro
             };
@@ -115,12 +127,14 @@ namespace 播放器.Ui
 
             Controls.Add(_current);
             Controls.Add(_total);
+            Controls.Add(_rate);
             Controls.Add(_slider);
             Controls.Add(_transport);
 
             AttachHover(this);
             AttachHover(_current);
             AttachHover(_total);
+            AttachHover(_rate);
             AttachHover(_slider);
             AttachHover(_transport);
 
@@ -158,7 +172,7 @@ namespace 播放器.Ui
 
             BackColor = palette.TransportBack;
 
-            foreach (var label in new[] { _current, _total })
+            foreach (var label in new[] { _current, _total, _rate })
                 label.ForeColor = palette.TransportFore;
 
             _slider.BackColor = palette.TransportBack;
@@ -225,6 +239,25 @@ namespace 播放器.Ui
 
             _current.Text = Format(Math.Max(0, timeMilliseconds));
         }
+
+        /// <summary>
+        /// 刷新浮条上的倍速文字（1.46.0）。只改显示，不碰播放速度；
+        /// 文字量宽后重排，避免 `1.25×` 比 `1×` 长时被截掉或压到别的控件。
+        /// </summary>
+        public void UpdateRate(float rate)
+        {
+            _rate.Text = FormatRate(rate);
+            LayoutChildren(_scale);
+        }
+
+        /// <summary>测试用：浮条上现在写着的倍速。</summary>
+        internal string RateText => _rate.Text;
+
+        /// <summary>测试用：倍速标签当下的矩形（核对不越界 / 不压按钮）。</summary>
+        internal Rectangle RateLabelBounds => _rate.Bounds;
+
+        /// <summary>测试用：倍速标签当前的前景色（应跟随主题的 TransportFore）。</summary>
+        internal Color RateLabelForeColor => _rate.ForeColor;
 
         /// <summary>亮出来（并重新开始空闲计时）。</summary>
         public void ShowBar()
@@ -321,6 +354,7 @@ namespace 播放器.Ui
 
             _current.Font = _textFont;
             _total.Font = _textFont;
+            _rate.Font = _textFont;
 
             old?.Dispose();
         }
@@ -360,6 +394,17 @@ namespace 播放器.Ui
             _total.Bounds = new Rectangle(
                 ClientSize.Width - pad - labelWidth, rowTop, labelWidth, rowHeight);
 
+            // 倍速标签放在第一行右侧、不压住三个播放按钮：
+            // 按实际文字量宽；极窄屏幕也先保证按钮完整。
+            var rateWidth = TextRenderer.MeasureText(_rate.Text, _rate.Font).Width
+                            + (int)Math.Round(4 * scale);
+            var rateLeft = Math.Max(
+                _transport.Right + gap,
+                ClientSize.Width - pad - rateWidth);
+
+            _rate.Bounds = new Rectangle(
+                rateLeft, controlTop, Math.Max(1, ClientSize.Width - pad - rateLeft), buttonSize);
+
             var sliderLeft = pad + labelWidth + gap;
             var sliderWidth = ClientSize.Width - sliderLeft - pad - labelWidth - gap;
 
@@ -370,6 +415,8 @@ namespace 播放器.Ui
 
         private static string Format(long milliseconds) =>
             TimeFormatter.FormatWithHours(TimeSpan.FromMilliseconds(Math.Max(0, milliseconds)));
+
+        private static string FormatRate(float rate) => "倍速 " + rate.ToString("0.##") + "×";
 
         protected override void Dispose(bool disposing)
         {

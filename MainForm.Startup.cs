@@ -49,7 +49,7 @@ namespace 播放器
             RefreshLyricsOffsetMenu();
 
             // 菜单 / 工具栏里"命令"那一类先统一接到命令层（文件、播放、字幕、视图、工具栏）。
-            // 主题 / 倍速 / 画面比例 / 循环模式这些单选设置仍由下面各自的处理器管。
+            // 主题 / 倍速的六个预设 / 画面比例 / 循环模式这些单选设置仍由下面各自的处理器管。
             ConfigureCommandBindings();
 
             // ---- 文件菜单 ----
@@ -62,12 +62,6 @@ namespace 播放器
             ConfigureDiscPlaybackMenu();
 
             // ---- 播放菜单 ----
-            menuRateHalf.Click += (s, e) => SetRate(0.5f);
-            menuRate075.Click += (s, e) => SetRate(0.75f);
-            menuRateNormal.Click += (s, e) => SetRate(1.0f);
-            menuRate125.Click += (s, e) => SetRate(1.25f);
-            menuRate150.Click += (s, e) => SetRate(1.5f);
-            menuRate200.Click += (s, e) => SetRate(2.0f);
             menuRepeatNone.Click += (s, e) => SetRepeatMode(RepeatMode.None);
             menuRepeatOne.Click += (s, e) => SetRepeatMode(RepeatMode.One);
             menuRepeatAll.Click += (s, e) => SetRepeatMode(RepeatMode.All);

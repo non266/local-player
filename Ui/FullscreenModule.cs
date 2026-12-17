@@ -225,8 +225,24 @@ namespace 播放器.Ui
 
             _bar.FitTo(Screen.FromControl(form).Bounds, form.DeviceDpi);
             _bar.UpdateProgress(_host.PositionMilliseconds, _host.LengthMilliseconds);
+            _bar.UpdateRate(_host.PlaybackRate);
             _bar.UpdateTransportState(_host.HasMedia, _host.IsPlaying, _host.PlaylistCount > 0);
             _bar.ShowBar();
+        }
+
+        /// <summary>
+        /// 倍速操作之后的反馈（1.46.0）：把浮条点亮并显示这次的速度。
+        /// <para>
+        /// 即使浮条刚被空闲计时收起来也要主动亮出来——全屏没有状态栏，
+        /// 没这个动作用户按完快捷键只能看到画面没反馈。不是全屏 / 没媒体时什么都不做。
+        /// </para>
+        /// </summary>
+        public void ShowRateFeedback(float rate)
+        {
+            if (!_isFullscreen || !_host.HasMedia) return;
+
+            ShowBar();
+            _bar?.UpdateRate(rate);
         }
 
         public void HideBar() => _bar?.HideBar();

@@ -313,6 +313,9 @@ namespace 播放器.Ui
             Fullscreen.UpdateProgress(timeMilliseconds, lengthMilliseconds);
         }
 
+        /// <summary>全屏里改速之后亮起浮条并刷新倍速（非全屏为空操作）。</summary>
+        public void ShowRateFeedback(float rate) => Fullscreen.ShowRateFeedback(rate);
+
         public void PollPointer(Point screenPoint) => Fullscreen.PollPointer(screenPoint);
 
         public void OnDeactivate() => Fullscreen.OnDeactivate();

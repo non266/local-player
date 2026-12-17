@@ -63,6 +63,9 @@ namespace 播放器.Ui
 
         bool IsPlaying { get; }
 
+        /// <summary>当前播放速度（浮条只读显示，模块不写引擎）。</summary>
+        float PlaybackRate { get; }
+
         /// <summary>当前这一首的路径（卡片要把封面 / 曲名画出来）；没有时为 <c>null</c>。</summary>
         string? CurrentTrackPath { get; }
 

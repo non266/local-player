@@ -17,9 +17,10 @@ namespace 播放器.Ui
     /// 能不能点，只有一个答案。
     /// </para>
     /// <para>
-    /// <b>只放"命令"，不放"设置项"</b>：主题 / 倍速 / 画面比例 / 循环模式这些是单选设置，
+    /// <b>只放"命令"，不放"设置项"</b>：主题 / 倍速的六个预设 / 画面比例 / 循环模式这些是单选设置，
     /// 只有菜单一个宿主（<c>ApplyRateToMenu</c> 这类整组刷新），搬进目录没有收益、还会把
     /// 目录撑成设置表。判据：一个动作出现在 ≥2 个宿主上，或者有快捷键，才算命令。
+    /// 1.46.0 的倍速快捷键就是后一条：六个档位仍由菜单维护，加 / 减 / 恢复三个动作作为命令进来。
     /// </para>
     /// <para>
     /// 放在 <c>Ui</c> 而不是 <c>Core</c>：它要用 <see cref="Keys"/>（WinForms 的类型），
@@ -42,6 +43,9 @@ namespace 播放器.Ui
         Next,
         SeekBack,
         SeekForward,
+        RateUp,
+        RateDown,
+        RateReset,
         VolumeUp,
         VolumeDown,
         Mute,
@@ -177,6 +181,12 @@ namespace 播放器.Ui
                 PlayerCommandId.Next, "下一个", "播放控制", false, Keys.PageDown, Keys.Control | Keys.Right),
             new PlayerCommandDefinition(PlayerCommandId.SeekBack, "快退 5 秒", "播放控制", false, Keys.Left),
             new PlayerCommandDefinition(PlayerCommandId.SeekForward, "快进 5 秒", "播放控制", false, Keys.Right),
+            new PlayerCommandDefinition(
+                PlayerCommandId.RateUp, "播放速度加一档", "播放控制", false, Keys.Control | Keys.Up),
+            new PlayerCommandDefinition(
+                PlayerCommandId.RateDown, "播放速度减一档", "播放控制", false, Keys.Control | Keys.Down),
+            new PlayerCommandDefinition(
+                PlayerCommandId.RateReset, "恢复正常速度（1.0 倍）", "播放控制", false, Keys.Control | Keys.D0),
 
             // ---- 声音 ----
             new PlayerCommandDefinition(PlayerCommandId.VolumeUp, "音量增大", "声音", false, Keys.Up),
@@ -331,6 +341,9 @@ namespace 播放器.Ui
             PlayerCommandId.Next => availability.HasPlaylistItems,
             PlayerCommandId.SeekBack => availability.HasMedia,
             PlayerCommandId.SeekForward => availability.HasMedia,
+            PlayerCommandId.RateUp => true,
+            PlayerCommandId.RateDown => true,
+            PlayerCommandId.RateReset => true,
             PlayerCommandId.VolumeUp => true,
             PlayerCommandId.VolumeDown => true,
             PlayerCommandId.Mute => true,

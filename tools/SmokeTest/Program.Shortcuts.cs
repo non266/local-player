@@ -20,6 +20,7 @@ namespace SmokeTest
                 if (!CheckShortcutBindingLogic()) return false;
                 if (!CheckShortcutForm()) return false;
                 if (!CheckShortcutDialog()) return false;
+                if (!CheckPlaybackRateShortcutOverride()) return false;
 
                 Log(36, "快捷键设置正常：键串往返对、只存差异、撞车与保留键都被挡住；"
                         + "改了键之后新键执行 / 旧键不执行，菜单键串、工具栏提示、F1 说明都跟着变；"

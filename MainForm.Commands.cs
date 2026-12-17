@@ -99,8 +99,8 @@ namespace 播放器
             IsFullscreen);
 
         /// <summary>
-        /// 把菜单与工具栏接到命令上。只接"目录里有"的那些；主题 / 倍速 / 画面比例 /
-        /// 循环模式这些单选设置仍由各自的处理器管（它们只有菜单一个宿主）。
+        /// 把菜单与工具栏接到命令上。只接"目录里有"的那些；主题 / 倍速的六个预设 /
+        /// 画面比例 / 循环模式这些单选设置仍由各自的处理器管（它们只有菜单一个宿主）。
         /// </summary>
         private void ConfigureCommandBindings()
         {
@@ -119,6 +119,11 @@ namespace 播放器
             BindCommand(menuVolumeUp, PlayerCommandId.VolumeUp);
             BindCommand(menuVolumeDown, PlayerCommandId.VolumeDown);
             BindCommand(menuMute, PlayerCommandId.Mute);
+
+            // 1.46.0：倍速加 / 减 / 恢复（六个预设仍由 MainForm.PlaybackRate 的勾选与点击维护）
+            if (_menuRateUp != null) BindCommand(_menuRateUp, PlayerCommandId.RateUp);
+            if (_menuRateDown != null) BindCommand(_menuRateDown, PlayerCommandId.RateDown);
+            if (_menuRateReset != null) BindCommand(_menuRateReset, PlayerCommandId.RateReset);
 
             // ---- 字幕菜单 ----
             BindCommand(menuSubtitleOpen, PlayerCommandId.OpenSubtitle);
@@ -273,6 +278,15 @@ namespace 播放器
                     break;
                 case PlayerCommandId.SeekForward:
                     SeekRelative(SeekStepMilliseconds);
+                    break;
+                case PlayerCommandId.RateUp:
+                    StepRate(faster: true);
+                    break;
+                case PlayerCommandId.RateDown:
+                    StepRate(faster: false);
+                    break;
+                case PlayerCommandId.RateReset:
+                    ResetRate();
                     break;
                 case PlayerCommandId.VolumeUp:
                     AdjustVolume(5);

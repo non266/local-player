@@ -68,7 +68,7 @@ namespace 播放器.Core
 
             try
             {
-                _client.DefaultRequestHeaders.UserAgent.ParseAdd("播放器/1.45 (Meting short link)");
+                _client.DefaultRequestHeaders.UserAgent.ParseAdd("播放器/1.46 (Meting short link)");
                 _client.DefaultRequestHeaders.Accept.ParseAdd("text/html, */*");
             }
             catch (Exception ex)

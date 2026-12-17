@@ -186,6 +186,8 @@ namespace SmokeTest
                 // 进度条窗口却成了前台——那是环境问题，不是"抢视频键盘"）。
                 var formWasForeground = GetForegroundWindow() == form.Handle;
 
+                if (!PrepareFullscreenRateForTest(form)) return false;
+
                 form.EnterFullscreen();
                 PumpMessages(400);
 
@@ -232,6 +234,8 @@ namespace SmokeTest
                     Log(13, "全屏进度条：它必须是置顶且不出现在任务栏上的（否则会被画面盖住 / 多出一个任务栏按钮）");
                     return false;
                 }
+
+                if (!CheckFullscreenRateFeedback(form, bar)) return false;
 
                 // ---- 跟着播放进度走 ----
                 var valueBefore = bar.Slider.Value;

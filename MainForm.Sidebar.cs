@@ -57,6 +57,7 @@ namespace 播放器
             ConfigureChapterMenu();
             ConfigureVideoMenus();
             ConfigureAbLoopMenu();
+            ConfigurePlaybackRateMenu();
             ConfigureNormalizeMenu();
             ConfigureSleepTimerMenu();
             ConfigureQueueMenu();

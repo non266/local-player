@@ -15,6 +15,8 @@ namespace SmokeTest
         private static bool CheckCommandLayer()
         {
             if (!CheckCommandCatalog()) return false;
+            if (!CheckPlaybackRateRules()) return false;
+            if (!CheckPlaybackRateCatalog()) return false;
 
             var wav = Path.Combine(AppContext.BaseDirectory, "command-layer.wav");
 
@@ -29,7 +31,8 @@ namespace SmokeTest
                 form.AddPathsForTest(new[] { wav });
 
                 return CheckCommandSurfaces(form) && CheckCommandStates(form) && CheckCommandHelp(form) &&
-                       CheckRecentStreamsMenu(form) && CheckUpdateChecker(form);
+                       CheckRecentStreamsMenu(form) && CheckUpdateChecker(form) &&
+                       CheckPlaybackRateInMainForm();
             }
             catch (Exception ex)
             {

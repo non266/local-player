@@ -194,26 +194,6 @@ namespace 播放器
             lblVolumeValue.Text = _engine.Muted ? "静音" : trackVolume.Value + "%";
         }
 
-        private void SetRate(float rate)
-        {
-            _engine.Rate = rate;
-            _settings.Rate = _engine.Rate;
-            ApplyRateToMenu(_engine.Rate);
-            lblRate.Text = _engine.Rate.ToString("0.##") + "x";
-            SetStatus("播放速度：" + _engine.Rate.ToString("0.##") + " 倍");
-        }
-
-        private void ApplyRateToMenu(float rate)
-        {
-            menuRateHalf.Checked = Math.Abs(rate - 0.5f) < 0.01f;
-            menuRate075.Checked = Math.Abs(rate - 0.75f) < 0.01f;
-            menuRateNormal.Checked = Math.Abs(rate - 1.0f) < 0.01f;
-            menuRate125.Checked = Math.Abs(rate - 1.25f) < 0.01f;
-            menuRate150.Checked = Math.Abs(rate - 1.5f) < 0.01f;
-            menuRate200.Checked = Math.Abs(rate - 2.0f) < 0.01f;
-            lblRate.Text = rate.ToString("0.##") + "x";
-        }
-
         private void SetRepeatMode(RepeatMode mode)
         {
             _settings.RepeatMode = mode;

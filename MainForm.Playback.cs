@@ -88,8 +88,7 @@ namespace 播放器
 
         private void OnPlaybackQueueChanged(object? sender, EventArgs e)
         {
-            MarkQueuedItems();
-            RefreshQueueMenu();
+            RefreshQueueViews();
         }
 
         private void OnPlaybackResumeApplied(object? sender, TimeSpan position)

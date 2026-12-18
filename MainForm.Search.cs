@@ -207,17 +207,14 @@ namespace 播放器
         }
 
         /// <summary>
-        /// 现在能不能开始拖动换位（1.32.0）。筛选时禁用；多选是<b>允许</b>的，整批按块移动。
+        /// 现在能不能开始拖动换位（1.32.0；1.47.0 起筛选内也能拖）。排序生效时禁用；
+        /// 多选是<b>允许</b>的，整批按块移动。
         /// <para>测试直接调这个入口，避免为了验"多选能拖"去合成一整次真实拖放。</para>
         /// </summary>
         private bool CanReorderPlaylist(out string? reason)
         {
-            // 筛选状态下界面行与模型索引不是连续对应的，拖动容易产生歧义，直接禁用。
-            if (_workspace.Filter.Length > 0)
-            {
-                reason = "筛选状态下不能拖动排序，请先清空搜索框";
-                return false;
-            }
+            // 按列排序时看到的是计算结果，不是可编辑的列表顺序；先回原始顺序再调。
+            if (MovementBlockedBySort(out reason)) return false;
 
             if (listViewPlaylist.SelectedItems.Count == 0)
             {
@@ -230,33 +227,32 @@ namespace 播放器
         }
 
         /// <summary>
-        /// 把当前选中的块拖到 <paramref name="insertAt"/> 之前（原坐标边界）。
+        /// 把当前选中的块拖到 <paramref name="insertAt"/> 之前（**当前可见序列**的边界）。
         /// <para>
         /// 落点在选中块的范围之内（含首尾边界）时不移动：块已经在那儿了，再"重排"只会
         /// 把非连续选中的空隙压掉，反而产生一次用户没要求的位移。
+        /// 1.47.0 起传入的是可见行边界，不再直接当模型下标用；筛选时由
+        /// <see cref="Playlist.MoveManyInView"/> 只重排可见槽位。
         /// </para>
         /// </summary>
         private void ReorderSelectedTo(int insertAt)
         {
-            if (_workspace.Filter.Length > 0) return;
-
-            var selected = GetSelectedPlaylistIndices();
-            if (selected.Count == 0) return;
-            if (insertAt < 0 || insertAt > _playlist.Count) return;
-            if (insertAt >= selected[0] && insertAt <= selected[^1] + 1) return;
-
-            listViewPlaylist.SelectedIndices.Clear();
-            var moved = _playlist.MoveMany(selected, insertAt);
-
-            if (moved.Count == 0)
+            if (MovementBlockedBySort(out var blocked))
             {
-                SelectPlaylistIndices(selected);
+                SetStatus(blocked!);
                 return;
             }
 
-            ResetSortToAddedOrder();
-            SelectPlaylistIndices(moved);
-            SetStatus(moved.Count > 1 ? $"已调整顺序（{moved.Count} 项）" : "已调整顺序");
+            var selected = GetSelectedPlaylistIndices();
+            if (selected.Count == 0) return;
+            var visible = GetVisiblePlaylistIndices();
+            if (insertAt < 0 || insertAt > visible.Count) return;
+
+            var moved = CommitPlaylistViewMove(visible, selected, insertAt);
+            if (moved.Count == 0) return;
+
+            var scope = _workspace.Filter.Length > 0 ? "（只在筛选结果内，隐藏项未动）" : string.Empty;
+            SetStatus((moved.Count > 1 ? $"已调整顺序（{moved.Count} 项）" : "已调整顺序") + scope);
         }
 
         internal bool CanReorderPlaylistForTest(out string? reason) =>

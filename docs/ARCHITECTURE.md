@@ -9,19 +9,22 @@
 
 ## 1. 现状（数字是量出来的，不是估的）
 
-1.46.0 新增 `Core/PlaybackRate` / `MainForm.PlaybackRate` 两个产品文件与
-`Program.PlaybackRate` / `Program.PlaybackRate.Fullscreen` 两个测试分部，仍是
-第 37 个运行步骤 / 第 42 项检查；详情见 §65。
+1.47.0 新增 `Ui/PlaybackQueueDialog` 一个产品文件与 `Program.PlaybackQueueDialog` /
+`Program.PlaylistFilteredMove` 两个测试分部，仍是第 37 个运行步骤 / 第 42 项检查；详情见 §66。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 70,830 行 / **256 个文件** |
-| `Core/` | 26,258 行 / 118 个文件 |
-| `Ui/` | 25,711 行 / 86 个文件 |
-| `MainForm*` 这一族 partial | 18,784 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 44,911 行 / 126 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 71,587 行 / **257 个文件** |
+| `Core/` | 26,379 行 / 118 个文件 |
+| `Ui/` | 26,135 行 / 87 个文件 |
+| `MainForm*` 这一族 partial | 18,996 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 45,746 行 / 128 个文件 |
 
-> 数字最后一次量是在 **2026-12-18（1.46.0：倍速快捷键 + 全屏倍速显示）**。
+> 数字最后一次量是在 **2026-12-18（1.47.0：下一首队列窗口 + 筛选内调整顺序）**。
+>
+> 1.46.0 那一版的记录（2026-12-18：倍速快捷键 + 全屏倍速显示）：
+> 新增 `Core/PlaybackRate` / `MainForm.PlaybackRate` 两个产品文件与
+> `Program.PlaybackRate` / `Program.PlaybackRate.Fullscreen` 两个测试分部；详情见 §65。
 >
 > 1.45.0 那一版的记录（2026-12-15：重新定位二期）：
 > 新增 `Core/RelocationScope` / `Ui/RelocationChoiceDialog` 两个产品文件与两个测试分部，
@@ -2660,3 +2663,59 @@ ThumbnailQueue（专用线程）
 - 未新增设置字段，设置仍 **7 组 / 98 项**；未改 m3u / 会话快照 / `online-cache` /
   安装器 / 依赖。
 - 全量验收与变异结果见 1.46.0 计划与 CHANGELOG；本节的数字由 `docs-check` 现读。
+
+## 66. 下一首队列管理与筛选内重排（1.47.0）
+
+### 66.1 下一首队列窗口
+
+- **缺口**：`PlaybackQueue` 从 1.3.0 起只有入队 / 出队 / 按路径移除 / 清空；界面只露
+  `▶` 和菜单里的条数，无法看实际顺序，也不能只删一条或调整下一条。
+- **模型**：`PlaybackQueue.IndexOf(path)` 与 `Contains` / `Remove` 同为不区分大小写；
+  `Move(fromIndex, toIndex)` 的 `toIndex` 是**移出后的最终下标**，越界 / 相同 / 无效返回假且不改。
+  容量 20、去重、`Dequeue`、`Remove`、`ReplacePath`、`Clear`、`Paths` 都不变；仍不落盘。
+- **窗口**：新增 `Ui/PlaybackQueueDialog`，它是被动渲染器：收只读 `PlaybackQueueRow`
+  （序号 / 标题 / 位置 / 路径键）与移除、移动、清空回调，不直接拿 `PlaybackQueue` /
+  引擎 / 磁盘 / 网络。按真实队序显示，单条选择；上移 / 下移 / 移除 / 清空 / 关闭的启用状态
+  由当前行和选中路径决定。网络流只显示 `RecentStreams.Describe` 式脱敏短标签；有列表标题的
+  条目优先 `DisplayName`；不读标签、不联网、不存设置 / 几何、不用计时器。
+- **接线**：`播放` 菜单与列表右键各有「查看下一首队列…」，空队列也能打开看空状态。
+  `MainForm.Queue.RefreshQueueViews` 统一做 `MarkQueuedItems` + `RefreshQueueMenu` +
+  刷新仍打开的窗口；协调器 `QueueChanged` 与主窗体自己的入队 / 清空 / 窗口操作都走它。
+  窗口只把选中**路径**和方向交回去；`RemoveQueueEntry` / `MoveQueueEntry` 在操作当下重新
+  `IndexOf` / 核边界，找不到就忽略并刷新。`RefreshRows` 按路径保留选择；路径被消费、清空
+  或重新定位换掉时清选择。移除自己的选中项时优先选原位置的下一条，没有选上一条。
+- **测试**：仍并入第 6 项。`Program.PlaybackQueueDialog` 覆盖 `IndexOf` / `Move` 边界、
+  窗口顺序 / 标题 / 计数 / 按钮启用矩阵、上移下移、移除选择、外部刷新 / 路径换掉、
+  空状态 / 清空、敏感 URL 标题脱敏；主窗体段覆盖真实菜单、右键入队、窗口改队序、
+  列表 `▶` 与菜单计数、协调器 `ReplaceQueuedPaths` 刷新、自然播完消费队首后窗口实时清空。
+
+### 66.2 筛选内移动
+
+- **唯一规则**：`Playlist.MoveManyInView(visibleIndexes, selectedIndexes, insertBeforeVisiblePosition)`
+  只在**当前可见序列**里按块移动，再把新的可见排列逐位写回原来那批可见模型槽位。
+  隐藏条目的对象与下标一个不动；可见索引须严格递增、在范围内且选中项必须是可见项，
+  无效输入返回空且不改模型。无筛选时就是全部下标，结果与旧 `MoveMany` 等价；旧方法保留。
+  当前项按对象引用重找下标（隐藏的当前项原位不动），重建路径索引，只发一次 `ContentChanged`。
+- **主窗体**：`MainForm.Playlist.CommitPlaylistViewMove` 是上下移与拖动共用的提交口；
+  `MoveSelected` 用 `GetSelectedPositionsInView` 在可见坐标里算块首尾 / 目标，不再按模型下标 ±1。
+  `DragOver` 的可见行边界原样交给 `ReorderSelectedTo`；后者不再把界面行号直接当模型下标。
+  无变化（选中块原范围 / 全选 / 无选中）在开事务前返回，不占撤销也不清重做。
+- **排序守卫**：`MovementBlockedBySort` 统一挡住按名称 / 路径 / 时长排序时的上下移与拖动
+  （无筛选也禁用；这是相对旧版的明确收紧）；菜单按钮置灰，实际入口也自行拒绝。
+  移动后不再需要把排序选回原始顺序，`ResetSortToAddedOrder` 在这条路径上不再可达。
+- **历史**：提交口先 `BeginPlaylistEdit(Move)` 再清选择，移动成功后先按返回索引重选，
+  最后 `EndPlaylistEdit(success)`，所以一步撤销带隐藏项 / 当前 / 选中。旧拖动没有事务，
+  本轮一并补上；无变化不开事务，失败走 `success=false`。筛选词不属历史快照。
+
+### 66.3 测试与变异
+
+- 新增 `Program.PlaylistFilteredMove`，并入第 40 项，仍 **37 个运行步骤 / 42 项检查**：
+  核心可见槽位 / 隐藏项 / 当前项 / 事件 / 无效输入 / 无筛选与 `MoveMany` 的逐组合等价；
+  主窗体 `[A*, B, C*, D, E*]` 示例、单选可见邻居、多选下移、边界、排序守卫、筛选清空后
+  真实顺序、拖动一步撤销 / 重做、无变化不占历史；旧“筛选下禁用”的过时期望已改。
+- 14 条有效变异全部按预期变红：队列 `Move` 不换位 / 反序显示 / 外部变化不刷新窗口 /
+  窗口操作不刷菜单和 `▶` / 按旧选择路径错删 / 队首上移仍可点；筛选拖动拿界面行号当模型下标 /
+  写入隐藏槽位 / 用模型下标算可见边界 / 排序守卫丢失 / 移动不进撤销事务 /
+  块内落点不再 no-op / 当前项跟旧下标 / 返回旧位置而不是新模型下标。
+- 设置仍 **7 组 / 98 项**、命令目录仍 36 条 / 37 键；未新增数据文件或格式，未改 m3u /
+  会话快照 / `online-cache` / 安装器 / 依赖。全量验收与实测数字见 1.47.0 计划与 CHANGELOG。

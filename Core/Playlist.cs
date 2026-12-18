@@ -405,6 +405,100 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 在筛选结果内整批换位（1.47.0）：只重排 <paramref name="visibleIndexes"/> 这些**槽位**
+        /// 里的条目，其它槽位（被筛选隐藏的条目）的对象与下标都不动。
+        /// <para>
+        /// 坐标分两层：<paramref name="selectedIndexes"/> 是模型下标（必须都在可见集合里）；
+        /// <paramref name="insertBeforeVisiblePosition"/> 是**可见顺序**里的插入边界，
+        /// 0 表示第一条之前，<c>visibleIndexes.Count</c> 表示最后一条之后。与
+        /// <see cref="MoveMany"/> 一样按块移动：块内顺序不变；落点还在选中块原来的首尾范围里
+        /// （含两端）就不动，避免把非连续选中的空隙压掉。
+        /// </para>
+        /// <para>
+        /// 无筛选时 <paramref name="visibleIndexes"/> 就是全部下标，结果与 <see cref="MoveMany"/>
+        /// 等价。这里只把可见条目重新摆进原有可见槽位：隐藏条目不参与搬运。
+        /// 可见索引必须严格递增、不重复且在范围内，选中项也必须是可见项；输入不成立时不改动并返回空。
+        /// 当前项按对象引用重找下标，正在播的条目不会换到别的对象上。
+        /// 返回选中块移动后的模型下标（按块内顺序）；没有移动也返回空。
+        /// </para>
+        /// </summary>
+        public IReadOnlyList<int> MoveManyInView(
+            IReadOnlyList<int> visibleIndexes,
+            IEnumerable<int> selectedIndexes,
+            int insertBeforeVisiblePosition)
+        {
+            if (visibleIndexes == null || selectedIndexes == null) return Array.Empty<int>();
+            if (insertBeforeVisiblePosition < 0 || insertBeforeVisiblePosition > visibleIndexes.Count)
+                return Array.Empty<int>();
+
+            var visible = new List<int>(visibleIndexes.Count);
+            var visibleSet = new HashSet<int>();
+
+            for (var i = 0; i < visibleIndexes.Count; i++)
+            {
+                var index = visibleIndexes[i];
+                if (index < 0 || index >= _items.Count) return Array.Empty<int>();
+                if (i > 0 && index <= visible[i - 1]) return Array.Empty<int>();
+
+                visible.Add(index);
+                visibleSet.Add(index);
+            }
+
+            var selected = new HashSet<int>();
+
+            foreach (var index in selectedIndexes)
+            {
+                if (!visibleSet.Contains(index)) return Array.Empty<int>();
+                selected.Add(index);
+            }
+
+            if (selected.Count == 0 || selected.Count == visible.Count) return Array.Empty<int>();
+
+            var selectedPositions = new List<int>(selected.Count);
+
+            for (var i = 0; i < visible.Count; i++)
+            {
+                if (selected.Contains(visible[i])) selectedPositions.Add(i);
+            }
+
+            if (selectedPositions.Count == 0) return Array.Empty<int>();
+
+            // 与原拖动入口同一个边界：落点仍在选中块的跨度内（含两端）就不改变。
+            if (insertBeforeVisiblePosition >= selectedPositions[0]
+                && insertBeforeVisiblePosition <= selectedPositions[^1] + 1)
+            {
+                return Array.Empty<int>();
+            }
+
+            var current = Current;
+            var before = new List<PlaylistItem>(visible.Count);
+            var block = new List<PlaylistItem>(selectedPositions.Count);
+
+            foreach (var index in visible)
+            {
+                if (selected.Contains(index))
+                    block.Add(_items[index]);
+                else
+                    before.Add(_items[index]);
+            }
+
+            var removedBefore = selectedPositions.Count(position => position < insertBeforeVisiblePosition);
+            var at = insertBeforeVisiblePosition - removedBefore;
+            before.InsertRange(at, block);
+
+            for (var i = 0; i < visible.Count; i++)
+                _items[visible[i]] = before[i];
+
+            CurrentIndex = current == null ? -1 : _items.IndexOf(current);
+            RebuildIndex();
+            OnContentChanged();
+
+            var moved = new List<int>(block.Count);
+            for (var i = 0; i < block.Count; i++) moved.Add(visible[at + i]);
+            return moved;
+        }
+
+        /// <summary>
         /// 用一整套已存在的条目对象整体替换列表（1.35.0 的完整编辑撤销 / 重做用）。
         /// <para>
         /// 条目对象<b>原样保留</b>：时长、错误标记、队列标记、加入顺序都不复制、不重建。

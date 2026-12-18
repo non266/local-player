@@ -57,14 +57,41 @@ namespace 播放器.Core
         /// <summary>这条在不在队里。</summary>
         public bool Contains(string path)
         {
-            if (string.IsNullOrEmpty(path)) return false;
+            return IndexOf(path) >= 0;
+        }
 
-            foreach (var queued in _paths)
+        /// <summary>
+        /// 这条在队里的下标（队首为 0）；不在、空路径时返回 -1。
+        /// <para>比较口径与 <see cref="Contains"/> / <see cref="Remove"/> 一致：不区分大小写。</para>
+        /// </summary>
+        public int IndexOf(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return -1;
+
+            for (var i = 0; i < _paths.Count; i++)
             {
-                if (string.Equals(queued, path, StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(_paths[i], path, StringComparison.OrdinalIgnoreCase)) return i;
             }
 
-            return false;
+            return -1;
+        }
+
+        /// <summary>
+        /// 把下标 <paramref name="fromIndex"/> 的条目移到最终下标 <paramref name="toIndex"/>。
+        /// <para>
+        /// 只调整既有条目，不改变条数、路径或去重规则。越界 / 相同下标不改动并返回假。
+        /// </para>
+        /// </summary>
+        public bool Move(int fromIndex, int toIndex)
+        {
+            if (fromIndex < 0 || fromIndex >= _paths.Count) return false;
+            if (toIndex < 0 || toIndex >= _paths.Count) return false;
+            if (fromIndex == toIndex) return false;
+
+            var path = _paths[fromIndex];
+            _paths.RemoveAt(fromIndex);
+            _paths.Insert(toIndex, path);
+            return true;
         }
 
         /// <summary>取队首并把它移出队列；队空返回 <c>null</c>。</summary>

@@ -105,6 +105,9 @@ namespace SmokeTest
                 // 1.3.0 A-3：「下一首播放」队列——插播时列表当前项不动，插播完回到列表继续
                 if (!CheckPlayNextQueue()) return false;
 
+                // 1.47.0：队列可按顺序查看 / 调整 / 移除，窗口跟着外部变化刷新
+                if (!CheckPlaybackQueueDialog()) return false;
+
                 // 1.3.0：只 Dispose 没 Close 的表单必须把计时器停掉（僵尸会写旧历史）
                 if (!CheckDisposedFormStopsTimers()) return false;
 

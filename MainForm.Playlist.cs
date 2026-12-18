@@ -1005,11 +1005,9 @@ namespace 播放器
         }
 
         /// <summary>
-        /// 整批移动（1.32.0）：上移 / 下移把选中的条目当成一个块。
-        /// <para>
-        /// 块内相对顺序不变；块在边界时只提示、不改模型。非连续选中会跨过中间未选中的项，
-        /// 这是本轮明确定义的块语义（不是逐项换位）。
-        /// </para>
+        /// 把选中的条目在**当前可见序列**里当块上移 / 下移（1.47.0 起筛选内也可用）。
+        /// 块内相对顺序不变，块在边界时只提示、不改模型；隐藏条目不参与。
+        /// 非连续选中会跨过中间未选中的可见项，这是明确定义的块语义（不是逐项换位）。
         /// </summary>
         private void MoveSelected(int delta)
         {
@@ -1022,22 +1020,26 @@ namespace 播放器
 
             if (delta != -1 && delta != 1) return;
 
-            // 筛选时界面行和模型索引不连续，整批移动的落点说不清；单选保持原行为。
-            if (selected.Count > 1 && _workspace.Filter.Length > 0)
+            if (MovementBlockedBySort(out var blocked))
             {
-                SetStatus("筛选状态下不能整批移动，请先清空搜索框");
+                SetStatus(blocked!);
                 return;
             }
 
-            var first = selected[0];
-            var last = selected[^1];
+            var visible = GetVisiblePlaylistIndices();
+            var positions = GetSelectedPositionsInView(visible, selected);
+            if (positions.Count == 0) return;
+
+            var first = positions[0];
+            var last = positions[^1];
+            var boundaryName = _workspace.Filter.Length > 0 ? "筛选结果" : string.Empty;
             int insertBefore;
 
             if (delta < 0)
             {
                 if (first == 0)
                 {
-                    SetStatus("选中的项目已经在最上面");
+                    SetStatus("选中的项目已经在" + boundaryName + "最上面");
                     return;
                 }
 
@@ -1045,41 +1047,90 @@ namespace 播放器
             }
             else
             {
-                if (last == _playlist.Count - 1)
+                if (last >= visible.Count - 1)
                 {
-                    SetStatus("选中的项目已经在最下面");
+                    SetStatus("选中的项目已经在" + boundaryName + "最下面");
                     return;
                 }
 
                 insertBefore = last + 2;
             }
 
-            BeginPlaylistEdit(PlaylistEditKind.Move);
+            var moved = CommitPlaylistViewMove(visible, selected, insertBefore);
+            if (moved.Count == 0) return;
 
+            var scope = _workspace.Filter.Length > 0 ? "（只在筛选结果内，隐藏项未动）" : string.Empty;
+            SetStatus((moved.Count > 1 ? $"已移动 {moved.Count} 项" : "已调整顺序") + scope);
+        }
+
+        /// <summary>按列排序时不允许手工调整顺序；菜单、拖动和两个移动入口共用这一句原因。</summary>
+        private bool MovementBlockedBySort(out string? reason)
+        {
+            if (_workspace.SortField == PlaylistSortField.AddedOrder)
+            {
+                reason = null;
+                return false;
+            }
+
+            reason = $"当前按「{SortFieldName(_workspace.SortField)}」排序，请先恢复原始顺序再调整";
+            return true;
+        }
+
+        private static List<int> GetSelectedPositionsInView(
+            IReadOnlyList<int> visible, IReadOnlyList<int> selected)
+        {
+            var result = new List<int>();
+            if (visible.Count == 0 || selected.Count == 0) return result;
+
+            var wanted = new HashSet<int>(selected);
+
+            for (var i = 0; i < visible.Count; i++)
+            {
+                if (wanted.Contains(visible[i])) result.Add(i);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 上移 / 下移与拖动共用的提交口（1.47.0）：无变化的落点在开事务前就返回；
+        /// 真正改变时整次换位只记一步「移动」，筛选内外都能撤销 / 重做。
+        /// </summary>
+        private IReadOnlyList<int> CommitPlaylistViewMove(
+            IReadOnlyList<int> visible, IReadOnlyList<int> selected, int insertBeforeVisible)
+        {
+            if (insertBeforeVisible < 0 || insertBeforeVisible > visible.Count)
+                return Array.Empty<int>();
+
+            var positions = GetSelectedPositionsInView(visible, selected);
+            if (positions.Count == 0) return Array.Empty<int>();
+
+            if (insertBeforeVisible >= positions[0] && insertBeforeVisible <= positions[^1] + 1)
+                return Array.Empty<int>();
+
+            BeginPlaylistEdit(PlaylistEditKind.Move);
+            listViewPlaylist.SelectedIndices.Clear();
+
+            IReadOnlyList<int> moved = Array.Empty<int>();
             var success = false;
             try
             {
-                listViewPlaylist.SelectedIndices.Clear();
-                var moved = _playlist.MoveMany(selected, insertBefore);
-
-                if (moved.Count == 0)
-                {
-                    SelectPlaylistIndices(selected);
-                    success = true;
-                    return;
-                }
-
-                // 手工换位之后"原始顺序"已经变了，排序菜单不能再指着旧的字段。
-                ResetSortToAddedOrder();
-                SelectPlaylistIndices(moved);
-                success = true;
-
-                SetStatus(moved.Count > 1 ? $"已移动 {moved.Count} 项" : "已调整顺序");
+                moved = _playlist.MoveManyInView(visible, selected, insertBeforeVisible);
+                success = moved.Count > 0;
+                if (success) SelectPlaylistIndices(moved);
             }
             finally
             {
                 EndPlaylistEdit(success);
             }
+
+            if (moved.Count == 0)
+            {
+                SelectPlaylistIndices(selected);
+                return moved;
+            }
+
+            return moved;
         }
 
         /// <summary>按一组模型索引选中并滚动到最后一个可见行（1.32.0 的整批移动 / 撤销共用）。</summary>
@@ -1584,8 +1635,10 @@ namespace 播放器
             var selected = GetSelectedPlaylistIndices();
             var count = selected.Count;
 
-            // 筛选时界面行与模型索引不连续，整批移动的落点说不清；单选保持原行为。
-            var batchBlockedByFilter = count > 1 && _workspace.Filter.Length > 0;
+            // 1.47.0：筛选内也能按可见坐标移动；只有"按列排序"时不可手工重排。
+            var blockedBySort = _workspace.SortField != PlaylistSortField.AddedOrder;
+            var visible = count > 0 ? GetVisiblePlaylistIndices() : new List<int>();
+            var positions = GetSelectedPositionsInView(visible, selected);
 
             cmsRemove.Text = count > 1 ? $"从列表移除 {count} 项(&R)" : "从列表移除(&R)";
             cmsCopyPath.Text = count > 1 ? $"复制这 {count} 条的完整路径(&C)" : "复制完整路径(&C)";
@@ -1595,9 +1648,10 @@ namespace 播放器
             cmsMoveUp.Text = count > 1 ? $"上移 {count} 项(&U)" : "上移(&U)";
             cmsMoveDown.Text = count > 1 ? $"下移 {count} 项(&D)" : "下移(&D)";
 
-            cmsMoveUp.Enabled = count > 0 && !batchBlockedByFilter && selected[0] > 0;
-            cmsMoveDown.Enabled = count > 0 && !batchBlockedByFilter
-                && selected[^1] < _playlist.Count - 1;
+            cmsMoveUp.Enabled = count > 0 && !blockedBySort
+                && positions.Count > 0 && positions[0] > 0;
+            cmsMoveDown.Enabled = count > 0 && !blockedBySort
+                && positions.Count > 0 && positions[^1] < visible.Count - 1;
 
             if (_cmsUndo != null)
             {

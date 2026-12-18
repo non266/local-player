@@ -31,6 +31,7 @@ namespace SmokeTest
                 if (!CheckUndoClear(paths, extra)) return false;
                 if (!CheckUndoMultiLevel(root, paths, extra)) return false;
                 if (!CheckPlaylistModel()) return false;
+                if (!CheckPlaylistFilteredMovement(root)) return false;
 
                 Log(40, "播放列表整批移动与撤销正常：块移动 / 菜单数量 / 拖动 / 边界 / 多级撤销 / "
                         + "重做 / 清空撤销 / 添加与排序 / 上限 8 步 / 同条数内部变化清栈");
@@ -171,44 +172,6 @@ namespace SmokeTest
             if (moveDown.Enabled)
             {
                 Log(40, "播放列表整批移动：最后一项时「下移」不该可点");
-                return false;
-            }
-
-            // 筛选 + 多选：整批移动禁用，并给原因；单选仍可用。
-            var search = Find(form, "txtPlaylistSearch") as TextBox;
-
-            if (search == null)
-            {
-                Log(40, "播放列表整批移动：找不到 txtPlaylistSearch");
-                return false;
-            }
-
-            search.Text = "edit";
-            PumpMessages(300);
-            SelectRows(list, 0, 1);
-            PumpMessages(120);
-            form.UpdatePlaylistSelectionMenuForTest();
-
-            if (moveUp.Enabled || moveDown.Enabled)
-            {
-                Log(40, "播放列表整批移动：筛选状态下多选时上移 / 下移不该可点");
-                return false;
-            }
-
-            var before = PlaylistOf(form).GetPaths();
-            form.MovePlaylistSelectionForTest(-1);
-            PumpMessages(120);
-
-            if (!PlaylistOf(form).GetPaths().SequenceEqual(before))
-            {
-                Log(40, "播放列表整批移动：筛选状态下多选上移竟然改了顺序");
-                return false;
-            }
-
-            if (!form.StatusText.Contains("筛选状态下不能整批移动", StringComparison.Ordinal))
-            {
-                Log(40, "播放列表整批移动：筛选状态下多选上移没有说明原因（现在「"
-                        + form.StatusText + "」）");
                 return false;
             }
 

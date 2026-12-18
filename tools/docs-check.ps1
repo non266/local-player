@@ -453,6 +453,25 @@ Assert-Contains "docs\维护手册.md" $manual "B64" "维护手册要补 B64"
 Assert-Contains "CHANGELOG.md" $changelog "1.46.0" "CHANGELOG 要写 1.46.0"
 Assert-Contains "CHANGELOG.md" $changelog "倍速快捷键" "CHANGELOG 要写倍速快捷键"
 
+# 1.47.0：下一首队列窗口 + 筛选内调整顺序。
+Assert-Contains "README.md" $readme "下一首队列与筛选内调整（1.47.0）" "README 要写 1.47.0 的队列窗口与筛选内调整"
+Assert-Contains "README.md" $readme "查看下一首队列…" "README 要写队列窗口入口"
+Assert-Contains "README.md" $readme "筛选时也可以上移 / 下移 / 拖动" "README 要写筛选内也能调整顺序"
+Assert-Contains "docs\介绍.md" $intro "下一首队列窗口（1.47.0）" "介绍要写下一首队列窗口"
+Assert-Contains "docs\介绍.md" $intro "筛选内调整顺序（1.47.0）" "介绍要写筛选内调整顺序"
+Assert-Contains "docs\参考手册.md" $reference "下一首队列窗口（1.47.0）" "参考手册要写下一首队列窗口"
+Assert-Contains "docs\参考手册.md" $reference "筛选内调整顺序（1.47.0）" "参考手册要写筛选内调整顺序"
+Assert-Contains "docs\参考手册.md" $reference "隐藏条目的对象与序号都不动" "参考手册要写筛选内换位只改可见槽位"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "下一首队列管理与筛选内重排（1.47.0）" "ARCHITECTURE 要写 1.47.0"
+Assert-Contains "docs\维护手册.md" $manual "B65" "维护手册要补 B65"
+Assert-Contains "CHANGELOG.md" $changelog "1.47.0" "CHANGELOG 要写 1.47.0"
+Assert-Contains "CHANGELOG.md" $changelog "下一首队列窗口" "CHANGELOG 要写下一首队列窗口"
+Assert-Contains "CHANGELOG.md" $changelog "筛选内调整顺序" "CHANGELOG 要写筛选内调整顺序"
+Assert-Absent "README.md" $readme "筛选状态下不能整批移动 / 拖动" "1.47.0 起筛选内也能调整顺序，旧限制句不能留着"
+Assert-Absent "docs\介绍.md" $intro "筛选状态下不能整批移动 / 拖动" "1.47.0 起筛选内也能调整顺序，旧限制句不能留着"
+Assert-Absent "docs\参考手册.md" $reference "筛选状态下不支持拖动换位" "1.47.0 起筛选内也能拖动，旧限制句不能留着"
+Assert-Absent "docs\参考手册.md" $reference "筛选状态下拖动换位会主动禁用" "1.47.0 起筛选内也能拖动，旧架构说明不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

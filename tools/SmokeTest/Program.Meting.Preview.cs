@@ -43,18 +43,20 @@ namespace SmokeTest
                     return false;
                 }
 
-                if (dialog.CheckedCountForTest != 3 || !dialog.AddEnabledForTest)
+                if (dialog.CheckedCountForTest != 4 || !dialog.AddEnabledForTest ||
+                    !dialog.ReplaceEnabledForTest)
                 {
-                    Log(41, "Meting 预览：默认没有只勾选可加入项（勾了 "
+                    Log(41, "Meting 预览：默认没有全选或两个动作未启用（勾了 "
                             + dialog.CheckedCountForTest + " 项）");
                     return false;
                 }
 
                 dialog.SetAllCheckedForTest(false);
 
-                if (dialog.CheckedCountForTest != 0 || dialog.AddEnabledForTest)
+                if (dialog.CheckedCountForTest != 0 || dialog.AddEnabledForTest ||
+                    dialog.ReplaceEnabledForTest)
                 {
-                    Log(41, "Meting 预览：全不选之后加入按钮仍可用");
+                    Log(41, "Meting 预览：全不选之后动作按钮仍可用");
                     return false;
                 }
 
@@ -68,11 +70,31 @@ namespace SmokeTest
                 }
 
                 dialog.SetAllCheckedForTest(true);
-                dialog.AcceptForTest();
+                dialog.ClickAppendForTest();
 
                 if (dialog.SelectedForTest == null || dialog.SelectedForTest.Count != 4)
                 {
                     Log(41, "Meting 预览：加入所选没有带出 4 项");
+                    return false;
+                }
+
+                if (dialog.ChoiceForTest?.Mode != MetingApplyMode.Append)
+                {
+                    Log(41, "Meting 预览：追加按钮没有交回追加意图");
+                    return false;
+                }
+            }
+
+            using (var dialog = new 播放器.Ui.MetingResultDialog(result, new[] { a }))
+            {
+                dialog.Show();
+                PumpMessages(100);
+                dialog.ClickReplaceForTest();
+
+                if (dialog.SelectedForTest == null || dialog.SelectedForTest.Count != 4 ||
+                    dialog.ChoiceForTest?.Mode != MetingApplyMode.Replace)
+                {
+                    Log(41, "Meting 预览：覆盖没有带出已勾选的全部 4 项");
                     return false;
                 }
             }
@@ -85,14 +107,14 @@ namespace SmokeTest
                 dialog.SetAllCheckedForTest(false);
                 dialog.AcceptForTest();
 
-                if (dialog.SelectedForTest != null)
+                if (dialog.ChoiceForTest != null)
                 {
                     Log(41, "Meting 预览：全不选之后仍然带出了条目");
                     return false;
                 }
             }
 
-            // 544 条：预览不丢条目，默认只排除已在列表里的那一条。
+            // 544 条：预览不丢条目，默认全选；追加时仍由主窗体跳过已在列表的那一条。
             var many = new System.Text.StringBuilder("[");
 
             for (var i = 0; i < 544; i++)
@@ -117,10 +139,10 @@ namespace SmokeTest
             using (var dialog = new 播放器.Ui.MetingResultDialog(
                        manyResult, new[] { manyResult.Tracks[0].Url }))
             {
-                if (dialog.CheckedCountForTest != 543)
+                if (dialog.CheckedCountForTest != 544)
                 {
                     Log(41, "Meting 预览：544 条里默认勾选数不对（"
-                            + dialog.CheckedCountForTest + "，期望 543）");
+                            + dialog.CheckedCountForTest + "，期望 544）");
                     return false;
                 }
 
@@ -150,6 +172,7 @@ namespace SmokeTest
 
             var selection = dialog.SelectionBoundsForTest;
             var add = dialog.AddBoundsForTest;
+            var replace = dialog.ReplaceBoundsForTest;
             var cancel = dialog.CancelBoundsForTest;
             var selectNew = dialog.SelectNewBoundsForTest;
             var list = dialog.ListBoundsForTest;
@@ -168,7 +191,7 @@ namespace SmokeTest
                 return false;
             }
 
-            foreach (var button in new[] { add, cancel, selectNew })
+            foreach (var button in new[] { add, replace, cancel, selectNew })
             {
                 if (button.Bottom > dialog.ClientSize.Height || button.Right > dialog.ClientSize.Width)
                 {
@@ -178,13 +201,36 @@ namespace SmokeTest
                 }
             }
 
-            var maxAdd = "加入所选（" + Meting.MaximumTracks + "）";
+            var maxAdd = "追加所选（" + Meting.MaximumTracks + "）";
             var maxAddWidth = TextRenderer.MeasureText(maxAdd, dialog.Font).Width + Scaled(8);
 
             if (add.Width < maxAddWidth)
             {
                 Log(41, "Meting 预览布局：加入按钮容不下最多 " + Meting.MaximumTracks
                         + " 项（按钮宽 " + add.Width + "，需要 " + maxAddWidth + "）");
+                return false;
+            }
+
+            var maxReplace = "覆盖当前列表…（" + Meting.MaximumTracks + "）";
+            var maxReplaceWidth = TextRenderer.MeasureText(maxReplace, dialog.Font).Width + Scaled(8);
+
+            if (replace.Width < maxReplaceWidth)
+            {
+                Log(41, "Meting 预览布局：覆盖按钮容不下最多 " + Meting.MaximumTracks
+                        + " 项（按钮宽 " + replace.Width + "，需要 " + maxReplaceWidth + "）");
+                return false;
+            }
+
+            if (replace.Left < add.Right)
+            {
+                Log(41, "Meting 预览布局：追加 / 覆盖按钮重叠");
+                return false;
+            }
+
+            if (dialog.ModeHintBoundsForTest.Bottom + 1 > list.Top ||
+                dialog.SummaryBoundsForTest.Bottom + 1 > dialog.ModeHintBoundsForTest.Top)
+            {
+                Log(41, "Meting 预览布局：说明或汇总压住列表 / 彼此重叠");
                 return false;
             }
 

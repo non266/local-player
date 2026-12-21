@@ -64,11 +64,15 @@ namespace 播放器
         /// </summary>
         private readonly PlaylistLibraryController _playlists = new PlaylistLibraryController();
 
-        private MessageBoxReplacePrompter? _replacePrompter;
+        private IPlaylistReplacePrompter? _replacePrompter;
 
         /// <summary>替换列表前的那些询问：默认弹真对话框。</summary>
         private IPlaylistReplacePrompter ReplacePrompter =>
             _replacePrompter ??= new MessageBoxReplacePrompter(this);
+
+        /// <summary>冒烟用：替换成假的询问者，把确认分支走完而不弹模态框。</summary>
+        internal void SetReplacePrompterForTest(IPlaylistReplacePrompter prompter) =>
+            _replacePrompter = prompter;
 
         /// <summary>
         /// 只读入口，给冒烟测试用（主工程里有 <c>InternalsVisibleTo("SmokeTest")</c>）。

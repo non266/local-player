@@ -1326,6 +1326,12 @@ namespace 播放器
                 ClearPlaylistFilter();
             }
 
+            if (entry.Kind == PlaylistEditKind.Replace)
+            {
+                _scanner.ClearPending();
+                ClearPlaylistFilter();
+            }
+
             ApplyPlaylistEditState(
                 entry.After,
                 restoreSelection: entry.Kind != PlaylistEditKind.Clear);
@@ -1346,6 +1352,7 @@ namespace 播放器
                 PlaylistEditKind.Move => "撤销移动",
                 PlaylistEditKind.Sort => "撤销排序",
                 PlaylistEditKind.Relocation => "撤销重新定位",
+                PlaylistEditKind.Replace => $"撤销覆盖（恢复 {before} 项）",
                 _ => "撤销上一步编辑"
             };
         }
@@ -1363,6 +1370,7 @@ namespace 播放器
                 PlaylistEditKind.Move => "重做移动",
                 PlaylistEditKind.Sort => "重做排序",
                 PlaylistEditKind.Relocation => "重做重新定位",
+                PlaylistEditKind.Replace => $"重做覆盖（换成 {after} 项）",
                 _ => "重做上一步编辑"
             };
         }
@@ -1380,6 +1388,7 @@ namespace 播放器
                 PlaylistEditKind.Move => "已撤销移动",
                 PlaylistEditKind.Sort => "已撤销排序",
                 PlaylistEditKind.Relocation => "已撤销重新定位",
+                PlaylistEditKind.Replace => $"已撤销覆盖：恢复 {before} 项",
                 _ => "已撤销上一步编辑"
             };
         }
@@ -1397,6 +1406,7 @@ namespace 播放器
                 PlaylistEditKind.Move => "已重做移动",
                 PlaylistEditKind.Sort => "已重做排序",
                 PlaylistEditKind.Relocation => "已重做重新定位",
+                PlaylistEditKind.Replace => $"已重做覆盖：换成 {after} 项",
                 _ => "已重做上一步编辑"
             };
         }
@@ -1770,7 +1780,7 @@ namespace 播放器
             {
                 Name = "cmsUndo",
                 ShortcutKeyDisplayString = "Ctrl+Z",
-                ToolTipText = "撤销最近一次添加 / 移除 / 清空 / 移动 / 排序 / 重新定位（最多 8 步，不恢复播放）"
+                ToolTipText = "撤销最近一次添加 / 移除 / 清空 / 移动 / 排序 / 重新定位 / 覆盖（最多 8 步，不恢复播放）"
             };
 
             _cmsUndo.Click += (s, e) => UndoLastPlaylistEdit();

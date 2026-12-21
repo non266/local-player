@@ -16,7 +16,7 @@ namespace 播放器.Ui
     /// </summary>
     internal sealed class MetingDialog : Form
     {
-        private const int DesignWidth = 580;
+        private const int DesignWidth = 620;
 
         private readonly Label _hint = new Label();
         private readonly Label _addressLabel = new Label();
@@ -29,12 +29,17 @@ namespace 播放器.Ui
         private readonly RadioButton _playlistRadio = new RadioButton();
         private readonly Label _idLabel = new Label();
         private readonly TextBox _idBox = new TextBox();
+        private readonly Label _noteLabel = new Label();
+        private readonly TextBox _noteBox = new TextBox();
+        private readonly Button _saveIdButton = new Button();
+        private readonly Button _manageIdsButton = new Button();
         private readonly Label _detected = new Label();
         private readonly Label _error = new Label();
         private readonly Button _fetchButton = new Button();
         private readonly Button _cancelButton = new Button();
 
         private MetingRequest? _result;
+        private ThemePalette? _palette;
 
         private CancellationTokenSource? _shortLinkCts;
         private bool _accepting;
@@ -59,7 +64,8 @@ namespace 播放器.Ui
                          + "也可以直接粘贴网易云 / QQ 分享链接或分享文案（平台和类型会按链接识别）。\n"
                          + "API 地址可以带自己的查询参数（如 http://ip/api?token=…），末尾空 ? 也认；\n"
                          + "地址里的查询参数会明文保存。程序会再追加 server / type / id。\n"
-                         + "获取后先预览勾选，再决定加入哪些；不下载文件、不改文件标签、不自动播放。";
+                         + "可以给 ID 加备注并保存，下次从「管理已保存的 ID…」里取回。\n"
+                         + "获取后先预览勾选，再选择追加或覆盖当前列表；不下载文件、不自动播放。";
 
             _addressLabel.AutoSize = true;
             _addressLabel.Text = "API 地址：";
@@ -103,6 +109,18 @@ namespace 播放器.Ui
             _idBox.PlaceholderText = "例如 591321，或 https://music.163.com/song?id=591321";
             _idBox.TextChanged += (s, e) => UpdateDetectedReference();
 
+            _noteLabel.AutoSize = true;
+            _noteLabel.Text = "备注：";
+
+            _noteBox.PlaceholderText = "可选，只用于说明这条 ID（最多 "
+                                       + MetingIds.MaximumNoteLength + " 个字符）";
+
+            _saveIdButton.Text = "保存 ID";
+            _saveIdButton.Click += async (s, e) => await SaveIdCoreAsync();
+
+            _manageIdsButton.Text = "管理已保存的 ID…";
+            _manageIdsButton.Click += (s, e) => ManageSavedIds();
+
             _detected.AutoSize = true;
             _detected.Visible = false;
 
@@ -120,7 +138,8 @@ namespace 播放器.Ui
             {
                 _hint, _addressLabel, _addressBox, _testAddressButton,
                 _serverLabel, _serverBox, _kindLabel, _songRadio, _playlistRadio,
-                _idLabel, _idBox, _detected, _error, _fetchButton, _cancelButton
+                _idLabel, _idBox, _noteLabel, _noteBox, _saveIdButton, _manageIdsButton,
+                _detected, _error, _fetchButton, _cancelButton
             });
 
             AcceptButton = _fetchButton;
@@ -150,6 +169,26 @@ namespace 播放器.Ui
         internal string ErrorForTest => _error.Text;
 
         internal string DetectedForTest => _detected.Text;
+
+        internal string NoteForTest => _noteBox.Text;
+
+        internal bool SaveEnabledForTest => _saveIdButton.Enabled;
+
+        internal bool ManageEnabledForTest => _manageIdsButton.Enabled;
+
+        internal Rectangle HintBoundsForTest => _hint.Bounds;
+
+        internal Rectangle NoteBoundsForTest => _noteBox.Bounds;
+
+        internal Rectangle SaveButtonBoundsForTest => _saveIdButton.Bounds;
+
+        internal Rectangle ManageButtonBoundsForTest => _manageIdsButton.Bounds;
+
+        internal Rectangle ErrorBoundsForTest => _error.Bounds;
+
+        internal Rectangle FetchButtonBoundsForTest => _fetchButton.Bounds;
+
+        internal Rectangle CancelButtonBoundsForTest => _cancelButton.Bounds;
 
         /// <summary>
         /// 粘贴链接时在本机做一次识别，同步平台 / 类型并把结果显示出来。
@@ -294,6 +333,89 @@ namespace 播放器.Ui
             }
         }
 
+        /// <summary>
+        /// 保存当前填写的 ID 与备注（1.48.0）。不要求 API 地址有效；短链和「获取」一样
+        /// 只在用户明确点按钮后展开。保存成功不关闭窗口，方便接着获取。
+        /// </summary>
+        private async Task SaveIdCoreAsync()
+        {
+            if (_accepting) return;
+
+            _accepting = true;
+
+            try
+            {
+                _error.Text = string.Empty;
+
+                if (!Meting.TryExtractSingleLink(_idBox.Text, out var link, out var extractError))
+                {
+                    ShowError(extractError);
+                    return;
+                }
+
+                if (Meting.IsShortLink(link) && !await ResolveShortLinkAsync(link))
+                    return;
+
+                if (!Meting.TryParseReference(
+                        _idBox.Text, SelectedServer, SelectedKind,
+                        out var reference, out var referenceError) || reference == null)
+                {
+                    ShowError(referenceError);
+                    return;
+                }
+
+                var result = MetingIds.Save(
+                    reference.Server, reference.Kind, reference.Id, _noteBox.Text);
+
+                if (!result.Ok)
+                {
+                    ShowError(result.Error);
+                    return;
+                }
+
+                ApplySavedId(result.Entry!);
+                _detected.Text = (result.Created ? "已保存 ID：" : "已更新备注：")
+                                 + result.Entry!.Describe();
+                _detected.Visible = true;
+                _error.Text = string.Empty;
+                ApplyDpiLayout();
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed)
+                    ShowError("保存已收藏的 ID 失败：" + ex.Message);
+            }
+            finally
+            {
+                _accepting = false;
+
+                if (!IsDisposed) SetBusy(false);
+            }
+        }
+
+        private void ManageSavedIds()
+        {
+            if (_accepting || _palette == null) return;
+
+            var chosen = MetingIdsDialog.Show(this, _palette);
+            if (chosen == null) return;
+
+            ApplySavedId(chosen);
+            _detected.Text = "已填入保存的 ID：" + chosen.Describe();
+            _detected.Visible = true;
+            _error.Text = string.Empty;
+            ApplyDpiLayout();
+        }
+
+        private void ApplySavedId(MetingSavedId saved)
+        {
+            _serverBox.SelectedIndex = saved.Server == MetingServer.Tencent ? 1 : 0;
+            _playlistRadio.Checked = saved.Kind == MetingKind.Playlist;
+            _songRadio.Checked = saved.Kind == MetingKind.Song;
+            _idBox.Text = saved.Id;
+            _noteBox.Text = saved.Note;
+        }
+
         private async Task<bool> ResolveShortLinkAsync(string shortLink)
         {
             using var cancellation = new CancellationTokenSource();
@@ -362,6 +484,9 @@ namespace 播放器.Ui
             _playlistRadio.Enabled = !busy;
             _testAddressButton.Enabled = !busy;
             _idBox.Enabled = !busy;
+            _noteBox.Enabled = !busy;
+            _saveIdButton.Enabled = !busy;
+            _manageIdsButton.Enabled = !busy;
             _cancelButton.Enabled = true;
 
             if (busy)
@@ -376,6 +501,12 @@ namespace 播放器.Ui
 
         /// <summary>冒烟用：不弹模态窗口，直接走与「获取」相同的异步路径。</summary>
         internal Task AcceptRequestForTestAsync() => AcceptRequestCoreAsync();
+
+        internal Task SaveIdForTestAsync() => SaveIdCoreAsync();
+
+        internal void SetNoteForTest(string? note) => _noteBox.Text = note ?? string.Empty;
+
+        internal void UseSavedIdForTest(MetingSavedId saved) => ApplySavedId(saved);
 
         internal bool TryBuildRequest(out MetingRequest? request, out string error) =>
             MetingRequest.TryCreate(
@@ -410,10 +541,11 @@ namespace 播放器.Ui
 
         private void ApplyPalette(ThemePalette palette)
         {
+            _palette = palette;
             BackColor = palette.WindowBack;
             ForeColor = palette.ListFore;
 
-            foreach (var box in new[] { _addressBox, _idBox })
+            foreach (var box in new[] { _addressBox, _idBox, _noteBox })
             {
                 box.BackColor = palette.ListBack;
                 box.ForeColor = palette.ListFore;
@@ -506,13 +638,33 @@ namespace 播放器.Ui
             if (_detected.Visible)
                 top = _detected.Bottom + rowGap;
 
+            // 备注与保存行：保存收藏不用填 API 地址，也不关闭窗口。
+            PlaceLabel(_noteLabel, _noteBox);
+            _noteBox.Width = Math.Min(contentWidth - labelWidth, Scaled(420));
+            top = _noteBox.Bottom + rowGap;
+
+            var secondaryHeight = Math.Max(
+                Scaled(28), TextRenderer.MeasureText("保存 ID", Font).Height + Scaled(10));
+            var saveWidth = Math.Max(
+                Scaled(96), TextRenderer.MeasureText("保存 ID", Font).Width + Scaled(24));
+            var manageWidth = Math.Max(
+                Scaled(150),
+                TextRenderer.MeasureText("管理已保存的 ID…", Font).Width + Scaled(24));
+
+            _saveIdButton.Bounds = new Rectangle(
+                padding + labelWidth, top, saveWidth, secondaryHeight);
+            _manageIdsButton.Bounds = new Rectangle(
+                _saveIdButton.Right + gap, top, manageWidth, secondaryHeight);
+            top = _saveIdButton.Bottom + rowGap;
+
             _error.Location = new Point(padding, top);
             _error.MaximumSize = new Size(contentWidth, 0);
 
             top += Math.Max(Scaled(20), _error.PreferredSize.Height) + Scaled(8);
 
             var buttonTop = top;
-            var buttonWidth = Scaled(96);
+            var buttonWidth = Math.Max(
+                Scaled(96), TextRenderer.MeasureText("获取…", Font).Width + Scaled(24));
             var buttonHeight = Scaled(30);
 
             _cancelButton.Bounds = new Rectangle(

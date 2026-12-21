@@ -15,6 +15,7 @@ namespace SmokeTest
             if (!CheckMetingFixedQueryHttp()) return false;
             if (!CheckMetingDialog()) return false;
             if (!CheckMetingPreview()) return false;
+            if (!CheckMetingIds()) return false;
             if (!CheckMetingMainForm()) return false;
             if (!CheckMetingMedia()) return false;
             if (!CheckMetingLive()) return false;
@@ -22,7 +23,7 @@ namespace SmokeTest
             Log(41, "Meting 在线音乐正常：地址 / ID / 分享文案与短链校验、末尾空 ? 与固定查询参数、错误脱敏、"
                     + "JSON 错误与 HTML 降级、重复与空链接跳过、结果预览勾选、"
                     + "标题 / 歌手写入列表与 m3u 往返、打开窗口不联网、重复获取不重复加、"
-                    + "不自动播放、Meting 歌词 / 封面缓存与切歌取消");
+                    + "不自动播放、收藏 ID / 备注与追加 / 覆盖、Meting 歌词 / 封面缓存与切歌取消");
             return true;
         }
 

@@ -475,6 +475,21 @@ Assert-Absent "docs\介绍.md" $intro "筛选状态下不能整批移动 / 拖�
 Assert-Absent "docs\参考手册.md" $reference "筛选状态下不支持拖动换位" "1.47.0 起筛选内也能拖动，旧限制句不能留着"
 Assert-Absent "docs\参考手册.md" $reference "筛选状态下拖动换位会主动禁用" "1.47.0 起筛选内也能拖动，旧架构说明不能留着"
 
+# 1.48.0：Meting ID 收藏 / 备注 / 追加或覆盖当前列表。
+Assert-Contains "README.md" $readme "Meting 收藏 ID、备注与覆盖当前列表（1.48.0）" "README 要写 1.48.0 的 Meting 收藏与覆盖"
+Assert-Contains "README.md" $readme "管理已保存的 ID…" "README 要写收藏管理入口"
+Assert-Contains "README.md" $readme "Meting ID.json" "README 的数据清单要写 Meting ID 收藏文件"
+Assert-Contains "docs\介绍.md" $intro "Meting ID 收藏与覆盖（1.48.0）" "介绍要写 1.48.0 的 Meting 收藏与覆盖"
+Assert-Contains "docs\参考手册.md" $reference "Meting ID 收藏与覆盖（1.48.0）" "参考手册要写 1.48.0 的 Meting 收藏与覆盖"
+Assert-Contains "docs\参考手册.md" $reference "Meting ID.json" "参考手册要写收藏文件"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "Meting 收藏 ID、备注与追加 / 覆盖当前列表（1.48.0）" "ARCHITECTURE 要写 1.48.0"
+Assert-Contains "docs\维护手册.md" $manual "B66" "维护手册要补 B66"
+Assert-Contains "CHANGELOG.md" $changelog "1.48.0" "CHANGELOG 要写 1.48.0"
+Assert-Contains "CHANGELOG.md" $changelog "Meting ID 收藏" "CHANGELOG 要写 Meting ID 收藏"
+Assert-Absent "README.md" $readme "默认只勾选当前列表里没有的" "1.48.0 起结果窗口默认全选，旧默认值不能留着"
+Assert-Absent "docs\参考手册.md" $reference "默认只勾选当前列表里没有的" "1.48.0 起结果窗口默认全选，旧默认值不能留着"
+Assert-Absent "docs\参考手册.md" $reference "只选可加入" "1.48.0 起按钮叫「只选不在列表的」"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

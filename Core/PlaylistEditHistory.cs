@@ -24,6 +24,9 @@ namespace 播放器.Core
         /// <summary>把条目的路径换到新位置（1.44.0 重新定位丢失的媒体）。</summary>
         Relocation,
 
+        /// <summary>用另一批条目覆盖整个当前列表（1.48.0 Meting 覆盖）。</summary>
+        Replace,
+
         /// <summary>其它同条数内容变化（不记录，只用于识别）。</summary>
         Other
     }

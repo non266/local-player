@@ -78,7 +78,17 @@
 
 ### 发行（2026-12-22）
 
-- 待创建标签与 GitHub Release 后补最终标签 / 提交、Release id / 时间与服务端资产核对。
+- 标签 `v1.49.0`（tag 对象 `ad3d29d3fa7aab4ce858289026c1cb06a102234a`）→ 提交
+  `ca7ce7d`（实现提交 `9ebd51f`）。Release
+  <https://github.com/non266/local-player/releases/tag/v1.49.0> id `492837494`，
+  **Latest**、非 draft / 非 prerelease，2 个资产；`published_at` `2026-12-22T12:52:19Z`
+  （本地 2026-12-22 20:52:19）；标题「1.49.0：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期」。
+- 服务端 `digest` 与本地 SHA256 一致：portable `41ff5ae8…`（asset id `921611494`）、
+  setup `ee0b2d95…`（asset id `921611495`）；大小分别 100,265,492 / 62,325,220，state 都是 `uploaded`。
+  匿名 `Range` 两个都是 **206**（2048 B），`Content-Range` 总大小 100,265,492 / 62,325,220；
+  首 2048 字节 SHA256 与本地一致（portable `6CB1742F…`、setup `1698E725…`）。
+- 只上传 ASCII 名的 `local-player-1.49.0-setup.exe` 与 `local-player-1.49.0-portable.zip`；
+  暂存目录没有上传，验收临时文件已清理。
 
 ## [1.48.0] - 2026-12-22
 

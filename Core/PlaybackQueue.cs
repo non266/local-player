@@ -37,6 +37,9 @@ namespace 播放器.Core
 
         private readonly List<string> _paths = new List<string>();
 
+        /// <summary>队列内容真的改变后发一次（不表示界面已刷新；界面仍走自己的汇总出口）。</summary>
+        public event EventHandler? Changed;
+
         /// <summary>队里现在有几条。</summary>
         public int Count => _paths.Count;
 
@@ -51,6 +54,7 @@ namespace 播放器.Core
             if (_paths.Count >= Capacity) return QueueAddResult.Full;
 
             _paths.Add(path);
+            Changed?.Invoke(this, EventArgs.Empty);
             return QueueAddResult.Added;
         }
 
@@ -91,6 +95,7 @@ namespace 播放器.Core
             var path = _paths[fromIndex];
             _paths.RemoveAt(fromIndex);
             _paths.Insert(toIndex, path);
+            Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }
 
@@ -101,6 +106,7 @@ namespace 播放器.Core
 
             var path = _paths[0];
             _paths.RemoveAt(0);
+            Changed?.Invoke(this, EventArgs.Empty);
             return path;
         }
 
@@ -114,6 +120,7 @@ namespace 播放器.Core
                 if (!string.Equals(_paths[i], path, StringComparison.OrdinalIgnoreCase)) continue;
 
                 _paths.RemoveAt(i);
+                Changed?.Invoke(this, EventArgs.Empty);
                 return true;
             }
 
@@ -151,15 +158,22 @@ namespace 播放器.Core
                 if (string.Equals(_paths[i], newPath, StringComparison.OrdinalIgnoreCase))
                 {
                     _paths.RemoveAt(oldIndex);
+                    Changed?.Invoke(this, EventArgs.Empty);
                     return true;
                 }
             }
 
             _paths[oldIndex] = newPath;
+            Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }
 
         /// <summary>清空。</summary>
-        public void Clear() => _paths.Clear();
+        public void Clear()
+        {
+            if (_paths.Count == 0) return;
+            _paths.Clear();
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

@@ -493,6 +493,29 @@ Assert-Absent "README.md" $readme "默认只勾选当前列表里没有的" "1.4
 Assert-Absent "docs\参考手册.md" $reference "默认只勾选当前列表里没有的" "1.48.0 起结果窗口默认全选，旧默认值不能留着"
 Assert-Absent "docs\参考手册.md" $reference "只选可加入" "1.48.0 起按钮叫「只选不在列表的」"
 
+# 1.49.0：重新定位后的播放记忆 / Meting 收藏整理 / 会话恢复二期。
+Assert-Contains "README.md" $readme "重新定位后迁移播放记忆（1.49.0）" "README 要写 1.49.0 的定位后记忆迁移"
+Assert-Contains "README.md" $readme "Meting 收藏多选、导入导出（1.49.0）" "README 要写 1.49.0 的 Meting 收藏整理"
+Assert-Contains "README.md" $readme "会话恢复二期（1.49.0）" "README 要写 1.49.0 的会话恢复二期"
+Assert-Contains "docs\介绍.md" $intro "重新定位后迁移播放记忆（1.49.0）" "介绍要写 1.49.0 的定位后记忆迁移"
+Assert-Contains "docs\介绍.md" $intro "Meting 收藏多选、导入导出（1.49.0）" "介绍要写 1.49.0 的 Meting 收藏整理"
+Assert-Contains "docs\介绍.md" $intro "会话恢复二期（1.49.0）" "介绍要写 1.49.0 的会话恢复二期"
+Assert-Contains "docs\参考手册.md" $reference "重新定位后迁移播放记忆（1.49.0）" "参考手册要写 1.49.0 的定位后记忆迁移"
+Assert-Contains "docs\参考手册.md" $reference "Meting 收藏多选、导入导出（1.49.0）" "参考手册要写 1.49.0 的 Meting 收藏整理"
+Assert-Contains "docs\参考手册.md" $reference "会话恢复二期（1.49.0）" "参考手册要写 1.49.0 的会话恢复二期"
+Assert-Contains "docs\参考手册.md" $reference "QueuePaths" "参考手册要写快照 v3 的队列字段"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期（1.49.0）" "ARCHITECTURE 要写 1.49.0"
+Assert-Contains "docs\维护手册.md" $manual "B67" "维护手册要补 B67"
+Assert-Contains "docs\维护手册.md" $manual "B68" "维护手册要补 B68"
+Assert-Contains "docs\维护手册.md" $manual "B69" "维护手册要补 B69"
+Assert-Contains "CHANGELOG.md" $changelog "1.49.0" "CHANGELOG 要写 1.49.0"
+Assert-Contains "CHANGELOG.md" $changelog "重新定位后迁移播放记忆" "CHANGELOG 要写定位后迁移播放记忆"
+Assert-Contains "CHANGELOG.md" $changelog "会话恢复二期" "CHANGELOG 要写会话恢复二期"
+Assert-Absent "README.md" $readme "队列仍只在内存里，关闭程序即丢" "1.49.0 起队列随会话快照 v3 恢复，旧口径不能留着"
+Assert-Absent "README.md" $readme "不迁移播放历史" "1.49.0 起重新定位会迁移播放记忆，旧口径不能留着"
+Assert-Absent "docs\介绍.md" $intro "筛选词仍不落盘" "1.49.0 起筛选词随会话快照 v3 恢复"
+Assert-Absent "docs\参考手册.md" $reference "不迁移播放历史" "1.49.0 起重新定位会迁移播放记忆，旧口径不能留着"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

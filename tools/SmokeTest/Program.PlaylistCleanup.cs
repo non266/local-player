@@ -14,6 +14,8 @@ namespace SmokeTest
             if (!CheckRelocationManualChoiceMainForm()) return false;
             if (!CheckRelocateDialog()) return false;
             if (!CheckPlaylistRelocationMainForm()) return false;
+            if (!CheckRelocationMemoryCore()) return false;
+            if (!CheckRelocationMemoryCacheCore()) return false;
             if (!CheckRemoveDuplicatesMainForm()) return false;
 
             Log(42, "播放列表整理正常：重复项按本地路径 / URL 大小写正确判定，一键删除保留第一项且可撤销、"
@@ -235,6 +237,15 @@ namespace SmokeTest
                 SelectRows(list, index);
                 model.SetCurrent(index);
                 form.Queue.Enqueue(oldPath);
+                form.History.Record(oldPath, TimeSpan.FromSeconds(42), TimeSpan.FromSeconds(120));
+                form.History.RecordDelays(oldPath, 90, 30);
+                form.History.RecordLyricsOffset(oldPath, 700);
+                form.History.RecordRotation(oldPath, ScreenRotation.Clockwise90);
+                form.History.RecordTracks(oldPath, 2, -1);
+                var manualCover = MakeSolidPng(Color.FromArgb(0x22, 0xAA, 0x55), 16);
+                form.OnlineCache.WriteLyrics(
+                    oldPath, LyricsDocument.Parse("[00:01.00]会跟着路径走的歌词", "test"), manual: true);
+                form.OnlineCache.WriteCover(oldPath, manualCover, "image/png", manual: true);
                 var depthBefore = form.PlaylistUndoDepthForTest;
                 var missing = PlaylistRelocation.FindMissing(model.Items);
                 var candidates = PlaylistRelocation.Match(missing.Items, new[] { newPath });
@@ -285,6 +296,33 @@ namespace SmokeTest
                     return false;
                 }
 
+                var historyMovedToNew = form.History.TryGetResumePosition(newPath, out var relocatedPosition) &&
+                                        Math.Abs(relocatedPosition.TotalSeconds - 42) < 0.01 &&
+                                        form.History.TryGetDelays(newPath, out var relocatedAudio, out var relocatedSubtitle) &&
+                                        relocatedAudio == 90 && relocatedSubtitle == 30 &&
+                                        form.History.TryGetLyricsOffset(newPath, out var relocatedOffset) &&
+                                        relocatedOffset == 700 &&
+                                        form.History.TryGetTracks(newPath, out var relocatedAudioTrack, out var relocatedSubtitleTrack) &&
+                                        relocatedAudioTrack == 2 && relocatedSubtitleTrack == -1 &&
+                                        !form.History.TryGetResumePosition(oldPath, out _);
+                var cacheMovedToNew = form.OnlineCache.TryReadLyrics(newPath, out var relocatedLyrics, out var relocatedLyricsManual) &&
+                                      relocatedLyrics != null &&
+                                      relocatedLyrics.ToLrcText().Contains("会跟着路径走的歌词", StringComparison.Ordinal) &&
+                                      relocatedLyricsManual &&
+                                      form.OnlineCache.TryReadCover(newPath, out var relocatedCover, out _, out var relocatedCoverManual) &&
+                                      relocatedCover != null && relocatedCover.SequenceEqual(manualCover) &&
+                                      relocatedCoverManual &&
+                                      !form.OnlineCache.TryReadLyrics(oldPath, out _, out _);
+
+                if (!historyMovedToNew || !cacheMovedToNew ||
+                    !form.StatusText.Contains("播放记忆已迁移 1 项", StringComparison.Ordinal) ||
+                    !form.StatusText.Contains("撤销只还原列表路径", StringComparison.Ordinal))
+                {
+                    Log(42, "重新定位记忆：主窗体没有把进度 / 调整 / 手选歌词封面迁到新路径，或没有报迁移语义（状态「"
+                            + form.StatusText + "」）");
+                    return false;
+                }
+
                 if (form.PlaylistUndoDepthForTest != depthBefore + 1 ||
                     !form.StatusText.Contains("已重新定位 1 项", StringComparison.Ordinal) ||
                     form.Queue.Paths.Contains(oldPath, StringComparer.OrdinalIgnoreCase) ||
@@ -317,12 +355,20 @@ namespace SmokeTest
                     return false;
                 }
 
+                if (form.History.TryGetResumePosition(oldPath, out _) ||
+                    !form.History.TryGetResumePosition(newPath, out _))
+                {
+                    Log(42, "重新定位记忆：Ctrl+Z 还原列表路径时把已经迁走的播放记忆也搬回来了（本版只撤销列表）");
+                    return false;
+                }
+
                 form.HandlePlaylistKeyForTest(Keys.Y, control: true);
                 PumpMessages(250);
 
-                if (!string.Equals(model.Items[index].FilePath, newPath, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(model.Items[index].FilePath, newPath, StringComparison.OrdinalIgnoreCase) ||
+                    !form.History.TryGetResumePosition(newPath, out _))
                 {
-                    Log(42, "播放列表整理：重做没有再次换成新路径");
+                    Log(42, "播放列表整理：重做没有再次换成新路径，或重做后新路径的播放记忆不在了");
                     return false;
                 }
 

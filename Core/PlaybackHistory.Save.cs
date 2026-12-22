@@ -119,9 +119,11 @@ namespace 播放器.Core
             return true;
         }
 
-        private string SerializeSnapshot()
+        private string SerializeSnapshot() => SerializeSnapshot(_records.Values);
+
+        private static string SerializeSnapshot(IEnumerable<PlaybackRecord> records)
         {
-            var payload = _records.Values
+            var payload = records
                 .OrderByDescending(r => r.LastPlayedUtc)
                 .ToList();
 

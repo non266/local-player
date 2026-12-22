@@ -17,6 +17,7 @@ namespace 播放器
     public partial class MainForm
     {
         private bool _draggingRow;
+        private bool _restoringPlaylistFilter;
 
         // -----------------------------------------------------------------
         // 搜索过滤

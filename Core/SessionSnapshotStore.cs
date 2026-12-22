@@ -123,6 +123,8 @@ namespace 播放器.Core
                 CurrentIndex = snapshot.CurrentIndex,
                 SortField = NormalizeSortField(snapshot.SortField),
                 SortDescending = snapshot.SortDescending,
+                QueuePaths = NormalizeQueuePaths(snapshot.QueuePaths),
+                Filter = NormalizeFilter(snapshot.Filter),
                 Paths = paths,
                 ItemMetadata = metadata
             };
@@ -195,7 +197,7 @@ namespace 播放器.Core
                     return false;
                 }
 
-                if (parsed.Version != 1 && parsed.Version != 2)
+                if (parsed.Version != 1 && parsed.Version != 2 && parsed.Version != 3)
                 {
                     error = $"会话快照版本 {parsed.Version} 不认识（当前 {SessionSnapshot.CurrentVersion}）。";
                     return false;
@@ -231,6 +233,10 @@ namespace 播放器.Core
                         : -1,
                     SortField = NormalizeSortField(parsed.SortField),
                     SortDescending = parsed.SortDescending,
+                    QueuePaths = parsed.Version >= 3
+                        ? NormalizeQueuePaths(parsed.QueuePaths)
+                        : new List<string>(),
+                    Filter = parsed.Version >= 3 ? NormalizeFilter(parsed.Filter) : string.Empty,
                     Paths = paths,
                     ItemMetadata = parsed.Version >= 2
                         ? NormalizeMetadata(parsed.ItemMetadata, paths)
@@ -288,6 +294,24 @@ namespace 播放器.Core
             if (value.Length > maximumLength) value = value[..maximumLength].TrimEnd();
 
             return value;
+        }
+
+        private static string NormalizeFilter(string? value) => (value ?? string.Empty).Trim();
+
+        private static List<string> NormalizeQueuePaths(IReadOnlyList<string>? source)
+        {
+            // 用真实的队列规则归一化：丢空串、不区分大小写去重、保留第一次出现、封顶 20。
+            // 这里只处理字符串，不查磁盘（恢复快照不能因为离线路径卡启动）。
+            var queue = new PlaybackQueue();
+            if (source == null) return new List<string>();
+
+            foreach (var path in source)
+            {
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                if (queue.Enqueue(path.Trim()) != QueueAddResult.Added) continue;
+            }
+
+            return new List<string>(queue.Paths);
         }
 
         private static List<string> NormalizePaths(IReadOnlyList<string>? source)

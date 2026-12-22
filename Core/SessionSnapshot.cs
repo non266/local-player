@@ -16,10 +16,11 @@ namespace 播放器.Core
     public sealed class SessionSnapshot
     {
         /// <summary>
-        /// 当前格式版本。1 = 只有路径；2 = 增加稀疏的标题 / 歌手元数据。
-        /// 读取时仍接受 1，写只写 2；更高版本按“不认识”忽略。
+        /// 当前格式版本。1 = 只有路径；2 = 增加稀疏的标题 / 歌手元数据；
+        /// 3 = 再带下一首队列路径与播放列表筛选词（1.49.0）。
+        /// 读取时接受 1 / 2 / 3，写只写 3；更高版本按“不认识”忽略。
         /// </summary>
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
 
         public int Version { get; set; } = CurrentVersion;
 
@@ -68,6 +69,15 @@ namespace 播放器.Core
 
         public bool SortDescending { get; set; }
 
+        /// <summary>
+        /// 下一首播放队列（队首→队尾，最多 20 条；1.49.0）。空数组表示没有队列；
+        /// v1/v2 读出来是空数组，应用时清掉当前队列。
+        /// </summary>
+        public List<string> QueuePaths { get; set; } = new List<string>();
+
+        /// <summary>播放列表筛选词（去首尾空白后的原字符串；1.49.0）。空串表示不筛。</summary>
+        public string Filter { get; set; } = string.Empty;
+
         /// <summary>列表路径，原顺序、不去重。</summary>
         public List<string> Paths { get; set; } = new List<string>();
 
@@ -82,6 +92,37 @@ namespace 播放器.Core
         /// </summary>
         public bool PathsEqual(SessionSnapshot? other) =>
             other != null && PathsEqual(Paths, other.Paths);
+
+        /// <summary>
+        /// 可恢复的整份会话状态是否相同：路径序列、队列顺序和筛选词都要一样。
+        /// 草稿是否应被当作“已恢复 / 正常关闭”不能只看路径——只改了队列或筛词也必须提示。
+        /// </summary>
+        public bool StateEqual(SessionSnapshot? other) =>
+            other != null &&
+            PathsEqual(other) &&
+            QueuePathsEqual(QueuePaths, other.QueuePaths) &&
+            string.Equals(
+                (Filter ?? string.Empty).Trim(),
+                (other.Filter ?? string.Empty).Trim(),
+                StringComparison.Ordinal);
+
+        /// <summary>队列序列比较：顺序、数量、路径不区分大小写；null 当空表。</summary>
+        public static bool QueuePathsEqual(
+            IReadOnlyList<string>? left, IReadOnlyList<string>? right)
+        {
+            var a = left ?? Array.Empty<string>();
+            var b = right ?? Array.Empty<string>();
+
+            if (a.Count != b.Count) return false;
+
+            for (var i = 0; i < a.Count; i++)
+            {
+                if (!string.Equals(a[i]?.Trim(), b[i]?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+
+            return true;
+        }
 
         /// <summary>路径序列比较（null 当空表）。</summary>
         public static bool PathsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)

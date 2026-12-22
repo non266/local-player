@@ -16,6 +16,10 @@ namespace SmokeTest
                 MetingIds.ResetForTest();
                 if (!CheckMetingIdsDialogs()) return false;
                 MetingIds.ResetForTest();
+                if (!CheckMetingIdTransferCore()) return false;
+                MetingIds.ResetForTest();
+                if (!CheckMetingIdBatchDialog()) return false;
+                MetingIds.ResetForTest();
                 if (!CheckMetingReplaceMainForm()) return false;
                 return true;
             }
@@ -458,6 +462,7 @@ namespace SmokeTest
                 if (manager.RowCountForTest != 0 ||
                     !manager.ErrorForTest.Contains("无法读取", StringComparison.Ordinal) ||
                     manager.UseEnabledForTest || manager.DeleteEnabledForTest ||
+                    manager.ImportEnabledForTest || manager.ExportEnabledForTest ||
                     File.ReadAllText(MetingIds.FilePath) != bad)
                 {
                     Log(41, "Meting ID 管理：读取失败时仍可操作或改写了原文件");

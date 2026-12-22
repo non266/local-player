@@ -33,7 +33,7 @@ namespace 播放器.Core
     /// 绝不能因为磁盘满 / 目录只读让播放或界面出问题。
     /// </para>
     /// </summary>
-    public sealed class OnlineCache
+    public sealed partial class OnlineCache
     {
         /// <summary>默认上限：128 MB（一张封面几十 KB～一两 MB，够存上千首）。</summary>
         public const long DefaultMaximumBytes = 128L * 1024 * 1024;

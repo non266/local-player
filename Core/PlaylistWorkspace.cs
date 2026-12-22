@@ -20,6 +20,9 @@ namespace 播放器.Core
     {
         private readonly AppSettings _settings;
 
+        /// <summary>筛选词真的改变后发一次；空串也算改变。</summary>
+        public event EventHandler? FilterChanged;
+
         private List<string> _filterTokens = new List<string>();
 
         public PlaylistWorkspace(AppSettings settings)
@@ -65,11 +68,13 @@ namespace 播放器.Core
         public void SetFilter(string? text)
         {
             var filter = (text ?? string.Empty).Trim();
+            if (string.Equals(filter, Filter, StringComparison.Ordinal)) return;
 
             Filter = filter;
             _filterTokens = filter
                 .Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
                 .ToList();
+            FilterChanged?.Invoke(this, EventArgs.Empty);
         }
 
         /// <summary>条目是否命中当前筛选条件。</summary>

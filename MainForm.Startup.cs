@@ -154,7 +154,10 @@ namespace 播放器
             listViewPlaylist.DragDrop += OnPlaylistReorderDrop;
 
             // 搜索
-            txtPlaylistSearch.TextChanged += (s, e) => ApplyPlaylistFilter(txtPlaylistSearch.Text);
+            txtPlaylistSearch.TextChanged += (s, e) =>
+            {
+                if (!_restoringPlaylistFilter) ApplyPlaylistFilter(txtPlaylistSearch.Text);
+            };
             txtPlaylistSearch.KeyDown += (s, e) =>
             {
                 if (e.KeyCode != Keys.Escape) return;

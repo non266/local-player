@@ -9,18 +9,19 @@
 
 ## 1. 现状（数字是量出来的，不是估的）
 
-1.48.0 新增 `Core/MetingIds` 与 `Ui/MetingIdsDialog` / `Ui/MetingNoteDialog` 三个产品文件，
-冒烟新增 `Program.Meting.Ids`，仍是第 37 个运行步骤 / 第 42 项检查；详情见 §67。
+1.49.0 新增 `PlaybackHistory.Relocate` / `OnlineCache.Relocate` / `MetingIds.Batch` 三个产品文件，
+冒烟新增 `Program.RelocationMemory` / `Program.Meting.Transfer` / `Program.PlaylistSession.V3`，
+仍是第 37 个运行步骤 / 第 42 项检查；详情见 §68。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 73,163 行 / **260 个文件** |
-| `Core/` | 26,972 行 / 119 个文件 |
-| `Ui/` | 26,986 行 / 89 个文件 |
-| `MainForm*` 这一族 partial | 19,128 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 46,588 行 / 129 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 74,252 行 / **263 个文件** |
+| `Core/` | 27,690 行 / 122 个文件 |
+| `Ui/` | 27,222 行 / 89 个文件 |
+| `MainForm*` 这一族 partial | 19,263 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 47,688 行 / 132 个文件 |
 
-> 数字最后一次量是在 **2026-12-22（1.48.0：Meting 收藏 ID、备注与追加 / 覆盖当前列表）**。
+> 数字最后一次量是在 **2026-12-22（1.49.0：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期）**。
 >
 > 1.47.0 那一版的记录（2026-12-18：下一首队列窗口 + 筛选内调整顺序）：
 > 新增 `Ui/PlaybackQueueDialog` 一个产品文件与 `Program.PlaybackQueueDialog` /
@@ -2763,3 +2764,51 @@ ThumbnailQueue（专用线程）
   清筛选 / 重排、命名关联 / 不写盘、单步撤销重做、取消 / 空选择。旧预览默认值测试已改。
 - 设置仍 **7 组 / 98 项**、命令目录仍 36 条 / 37 键；新增的是 `Meting ID.json` v1 一份独立数据，
   未改 m3u / 会话快照 / `online-cache` / 安装器 / 依赖。全量验收与实测数字见 1.48.0 计划与 CHANGELOG。
+
+## 68. 重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期（1.49.0）
+
+### 68.1 重新定位后的播放记忆
+
+- `Core/PlaybackHistory.RelocatePaths`：在副本上按有序旧→新路径对迁移 `PlaybackRecord` 的全部字段；
+  目标已有记录时，播放态（位置 / 时长 / `LastPlayedUtc`）整体取时间较新的一组，音画 + 字幕延迟、
+  歌词偏移、旋转、两轨选择按组由源的非默认值覆盖目标。等当前后台写入收尾后只原子写一次，
+  成功才替换内存；失败返回原因，内存与磁盘保持迁移前。`history.json` 格式不变。
+- `Core/OnlineCache.RelocateManualEntries`：只迁移 `manual=true` 的歌词 / 封面；目标无条目或为自动
+  条目时，复制成功后才删旧源；目标已有手选条目则保留两边。复制失败不删旧源，不改自动缓存，
+  不联网。`online-cache` v1 与键算法不变。
+- `MainForm.Relocation` 在 `Playlist.ReplacePaths` 成功后按列表索引顺序构造映射（同旧路径只认
+  第一份，避免一份记忆复制到多个新路径），分别调用两个迁移并在状态栏报数。`Ctrl+Z` 只还原
+  列表路径与选中 / 排序，不把已迁移记忆迁回；迁移失败不阻挡已经成功的列表操作。
+
+### 68.2 Meting 收藏整理
+
+- `Core/MetingIds.Batch`：`DeleteMany` 按身份去重后一次原子删除，文件读坏拒绝、写失败回滚；
+  `ExportTo` 重建 v1 四字段并拒绝覆盖正在用的 `Meting ID.json`；`PreviewImport` 不改数据，
+  `ImportFrom` 通过 `KeepExisting` / `OverwriteExisting` 策略处理同键备注（已有位置不变），
+  新键按文件顺序插到最前。单文件 1 MiB / 500 条上限沿用；个别坏记录跳过并报数，整体坏 JSON /
+  未知版本 / 超大小拒绝，导入后超 500 条整次拒绝而不截断。
+- `Ui/MetingIdsDialog` 的列表变多选：使用所选 / 修改备注仍只对恰好一条，删除支持多条一次确认；
+  新增 `导入…` / `导出全部…`、导入冲突询问（默认保留本机）和结果 / 失败提示。布局按字体现量，
+  六按钮不重叠；窗口仍只在本机操作，不改当前列表或设置。
+
+### 68.3 会话快照 v3
+
+- `SessionSnapshot` 写 v3、读 v1 / v2 / v3，新增 `QueuePaths`（≤20）与 `Filter`；`SessionSnapshotStore`
+  在保存与读取时按 `PlaybackQueue` 的去重 / 容量规则归一化队列，筛选词去首尾空白。缺失或空
+  都按空处理；更高版本仍拒绝。`StateEqual` 同时比较路径序列、队列顺序与筛选词，`PathsEqual`
+  仍只表示路径。
+- `CaptureSessionSnapshot` 带上队列与筛选词；`ApplySessionSnapshot` 在恢复列表后还原队列并同步
+  搜索框 / 工作区筛选，并刷新视图、标记和队列菜单；v1/v2 快照清空当前队列 / 筛选。
+  不自动播放，不恢复播放位置、撤销栈、窗口几何、音量或循环。启动设置自动恢复上次列表的路径不改。
+- `PlaybackQueue.Changed` 与 `PlaylistWorkspace.FilterChanged` 接进原有会话草稿 1.5 秒去抖；
+  `MaybeOfferSessionDraftRecovery` 的两个“已相同 / 正常关闭”短路改用 `StateEqual` / 当前状态比对，
+  只改队列或筛选词的草稿不会被静默丢掉。队列路径与列表路径一样明文写进会话快照。
+
+### 68.4 测试与边界
+
+- 新增 `Program.RelocationMemory`、`Program.Meting.Transfer`、`Program.PlaylistSession.V3`，挂入
+  既有第 42 / 41 / 17 项检查；仍 **37 个运行步骤 / 42 项检查**。覆盖 A 的字段迁移、分组冲突、
+  重复映射、写失败 / 在飞写入与手选缓存范围，B 的批量删除 / 四字段导出 / 两种冲突策略 / 容量与
+  损坏文件 / 窗口多选和布局，C 的 v3 归一化、v1/v2 兼容、主窗体恢复与只改队列 / 筛词的草稿。
+- 设置仍 **7 组 / 98 项**、命令目录仍 36 条 / 37 键；不改 m3u、缩略图、安装器或依赖。没有新设置字段。
+  最终 release-check、docs-check 与变异结果回填到 [1.49.0计划.md](1.49.0计划.md) 与 CHANGELOG。

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 using 播放器.Core;
 
@@ -88,6 +89,8 @@ namespace 播放器
                 CurrentIndex = _playlist.CurrentIndex,
                 SortField = _workspace.SortField,
                 SortDescending = _workspace.SortDescending,
+                QueuePaths = _workspace.Queue.Paths.ToList(),
+                Filter = _workspace.Filter,
                 Paths = _playlist.GetPaths(),
                 ItemMetadata = metadata
             };
@@ -202,6 +205,8 @@ namespace 播放器
 
             _playlist.ContentChanged += OnPlaylistChangedForDraft;
             _playlist.Changed += OnPlaylistChangedForDraft;
+            _workspace.Queue.Changed += OnPlaylistChangedForDraft;
+            _workspace.FilterChanged += OnPlaylistChangedForDraft;
 
             if (_playlist.Count > 0) ScheduleSessionDraft();
             else TryDeleteDraftQuietly();
@@ -286,14 +291,14 @@ namespace 播放器
             }
 
             // 正常关闭：关闭前写的最终草稿与 session-last 是同一份列表。
-            if (_lastSessionSnapshot != null && _lastSessionSnapshot.PathsEqual(draft))
+            if (_lastSessionSnapshot != null && _lastSessionSnapshot.StateEqual(draft))
             {
                 TryDeleteDraftQuietly();
                 return;
             }
 
             // 自动恢复 / 命令行已经把同一份列表放回来了，不用再问。
-            if (SessionSnapshot.PathsEqual(_playlist.GetPaths(), draft.Paths))
+            if (CurrentSessionStateEquals(draft))
             {
                 TryDeleteDraftQuietly();
                 return;
@@ -311,7 +316,8 @@ namespace 播放器
                 }
 
                 SetStatus($"已恢复上次未保存的播放列表：{draft.Paths.Count} 项"
-                          + DescribeSessionAssociation());
+                          + DescribeSessionAssociation()
+                          + DescribeRestoredSessionState(draft));
             }
             else
             {
@@ -396,13 +402,14 @@ namespace 播放器
 
                     // 列表顺序已经按快照里的排序排好，只恢复排序依据，不再重排一次。
                     _workspace.RestoreSortState(snapshot.SortField, snapshot.SortDescending);
+                    RestoreSessionQueue(snapshot.QueuePaths);
+                    RestoreSessionFilter(snapshot.Filter);
                 }
                 finally
                 {
                     _playlists.SuppressModified = false;
                 }
 
-                ClearPlaylistFilter();
                 ApplySortMenu();
 
                 _playlist.SetCurrent(snapshot.CurrentIndex);
@@ -413,6 +420,7 @@ namespace 播放器
                 UpdateWindowTitle();
                 UpdateTransportState();
                 RefreshPlaylistView();
+                RefreshQueueViews();
 
                 _scanner.Enqueue(paths);
                 CheckRestoredFilesInBackground(paths, backgroundLabel);
@@ -446,7 +454,8 @@ namespace 播放器
             }
 
             SetStatus($"已载入上次退出时的列表：{_lastSessionSnapshot.Paths.Count} 项"
-                      + DescribeSessionAssociation());
+                      + DescribeSessionAssociation()
+                      + DescribeRestoredSessionState(_lastSessionSnapshot));
         }
 
         /// <summary>当前关联与「未保存」状态的短描述，拼在状态栏后面。</summary>
@@ -460,6 +469,57 @@ namespace 播放器
             return _playlists.Modified
                 ? $"（歌单「{_playlists.CurrentName}」有未保存改动）"
                 : $"（歌单「{_playlists.CurrentName}」）";
+        }
+
+        /// <summary>恢复会话时一起带回来的是队列与筛词；只写非空项，不画蛇添足。</summary>
+        private static string DescribeRestoredSessionState(SessionSnapshot snapshot)
+        {
+            var parts = new List<string>();
+            var filter = (snapshot.Filter ?? string.Empty).Trim();
+            if (filter.Length > 0) parts.Add("筛选「" + filter + "」");
+            if (snapshot.QueuePaths != null && snapshot.QueuePaths.Count > 0)
+                parts.Add("下一首队列 " + snapshot.QueuePaths.Count + " 项");
+
+            return parts.Count == 0 ? string.Empty : "；已恢复" + string.Join("、", parts);
+        }
+
+        /// <summary>
+        /// 快照的应用先换队列再从同一个界面状态设置筛词，不能用会发事件、写状态并刷新的旧入口。
+        /// </summary>
+        private void RestoreSessionQueue(IReadOnlyList<string>? queuePaths)
+        {
+            _queue.Clear();
+            if (queuePaths == null) return;
+
+            foreach (var raw in queuePaths)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                if (_queue.Enqueue(raw.Trim()) == QueueAddResult.Full) break;
+            }
+        }
+
+        private void RestoreSessionFilter(string? filter)
+        {
+            var value = (filter ?? string.Empty).Trim();
+            _restoringPlaylistFilter = true;
+            try
+            {
+                if (txtPlaylistSearch.Text != value) txtPlaylistSearch.Text = value;
+            }
+            finally
+            {
+                _restoringPlaylistFilter = false;
+            }
+
+            _workspace.SetFilter(value);
+        }
+
+        /// <summary>当前列表 / 队列 / 筛词是否已经与草稿一致（只用于判断无需再弹恢复询问）。</summary>
+        private bool CurrentSessionStateEquals(SessionSnapshot draft)
+        {
+            return SessionSnapshot.PathsEqual(_playlist.GetPaths(), draft.Paths) &&
+                   SessionSnapshot.QueuePathsEqual(_queue.Paths, draft.QueuePaths) &&
+                   string.Equals(_workspace.Filter, (draft.Filter ?? string.Empty).Trim(), StringComparison.Ordinal);
         }
 
     }

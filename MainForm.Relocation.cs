@@ -148,10 +148,81 @@ namespace 播放器
                 return 0;
             }
 
+            // 播放记忆只跟本次真正换成功的路径走；同一条旧路径在列表里出现多次时，
+            // 只有第一条被接受的映射拥有它的记忆（不让一份历史复制到多个目标）。
+            var migrationPairs = new List<KeyValuePair<string, string>>();
+            var seenOldPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var index in accepted.Keys.OrderBy(i => i))
+            {
+                if (!oldPaths.TryGetValue(index, out var oldPath)) continue;
+                if (!seenOldPaths.Add(oldPath)) continue;
+
+                migrationPairs.Add(new KeyValuePair<string, string>(oldPath, accepted[index]));
+            }
+
+            PlaybackHistoryRelocationResult historyMigration;
+
+            try
+            {
+                historyMigration = _historyService.History.RelocatePaths(migrationPairs);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Swallowed("重新定位后迁移播放记忆失败", ex);
+                historyMigration = PlaybackHistoryRelocationResult.Fail("播放历史迁移失败");
+            }
+
+            OnlineCacheRelocationResult cacheMigration;
+
+            try
+            {
+                cacheMigration = _onlineCache.RelocateManualEntries(migrationPairs);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Swallowed("重新定位后迁移手选在线缓存失败", ex);
+                cacheMigration = new OnlineCacheRelocationResult();
+            }
+
             var parts = new List<string>
             {
                 "已重新定位 " + applied + " 项（Ctrl+Z 可撤销）"
             };
+
+            if (historyMigration.Ok)
+            {
+                var historyMoved = historyMigration.Moved + historyMigration.Merged;
+                if (historyMoved > 0)
+                {
+                    parts.Add("播放记忆已迁移 " + historyMoved + " 项"
+                              + (historyMigration.Merged > 0
+                                  ? "（其中 " + historyMigration.Merged + " 项与目标已有记录合并）"
+                                  : string.Empty));
+                }
+            }
+            else
+            {
+                parts.Add("播放记忆未迁移：" + historyMigration.Error);
+            }
+
+            if (cacheMigration.Moved > 0)
+                parts.Add("手选歌词 / 封面缓存已迁移 " + cacheMigration.Moved + " 条");
+
+            if (cacheMigration.Conflicts > 0)
+            {
+                parts.Add(cacheMigration.Conflicts
+                          + " 条手选缓存因目标已有手选条目未覆盖（两边都保留）");
+            }
+
+            if (cacheMigration.Failed > 0)
+                parts.Add(cacheMigration.Failed + " 条手选缓存迁移失败（旧条目保留）");
+
+            if ((historyMigration.Ok && historyMigration.Moved + historyMigration.Merged > 0) ||
+                cacheMigration.Moved > 0)
+            {
+                parts.Add("撤销只还原列表路径，不迁回播放记忆");
+            }
 
             if (skipped > 0) parts.Add("跳过 " + skipped + " 项");
             if (duplicateTargets > 0)

@@ -41,6 +41,10 @@ namespace SmokeTest
                 if (!CheckSessionFinalizedDraftIgnored(store, media)) return false;
                 if (!CheckSessionLastListMenu(store, media)) return false;
                 if (!CheckSessionMetingTitle(store)) return false;
+                if (!CheckSessionStateV3MainForm(store, media)) return false;
+                if (!CheckSessionV2MainFormClears(store, media)) return false;
+                if (!CheckSessionOnlyQueueOrFilterDifferencePrompts(store, media)) return false;
+                if (!CheckSessionQueueAndFilterTriggerDraft(store, media)) return false;
                 if (!CheckSessionDisposeCleanup(store, media)) return false;
             }
             finally

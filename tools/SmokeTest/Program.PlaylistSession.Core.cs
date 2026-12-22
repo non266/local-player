@@ -8,6 +8,8 @@ namespace SmokeTest
     {
         private static bool CheckSessionSnapshotsCore()
         {
+            if (!CheckSessionSnapshotV3Core()) return false;
+
             var root = Path.Combine(AppContext.BaseDirectory, "smoke-session");
             TryDeleteDirectory(root);
             Directory.CreateDirectory(root);
@@ -154,10 +156,10 @@ namespace SmokeTest
             }
 
             // 版本不认识 / 坏 JSON / 空路径：一律当作没有，不抛异常。
-            File.WriteAllText(store.DraftFilePath, "{\"Version\":3,\"Paths\":[\"x\"]}");
+            File.WriteAllText(store.DraftFilePath, "{\"Version\":4,\"Paths\":[\"x\"]}");
             if (store.TryLoadDraft(out _, out _))
             {
-                Log(17, "会话快照：版本 3 的草稿被当成可用");
+                Log(17, "会话快照：版本 4 的草稿被当成可用");
                 return false;
             }
 
@@ -244,7 +246,7 @@ namespace SmokeTest
             }
 
             Log(17, "会话快照 Core 正常：字段 / 顺序 / 重复项 / 网络流往返、标题 / 歌手元数据与 v1 兼容、"
-                    + "PathsEqual 规则、坏 JSON / 版本 3 / 空路径都不当成可用，超上限拒绝写入，"
+                    + "PathsEqual 规则、坏 JSON / 版本 4 / 空路径都不当成可用，超上限拒绝写入，"
                     + "MatchesSavedContent 按顺序与内容比较");
             return true;
         }

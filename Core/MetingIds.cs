@@ -72,7 +72,7 @@ namespace 播放器.Core
     /// 个别无效记录在读取时跳过并说明，不牵连其余记录。
     /// </para>
     /// </summary>
-    public static class MetingIds
+    public static partial class MetingIds
     {
         public const string FileName = "Meting ID.json";
 
@@ -111,6 +111,9 @@ namespace 播放器.Core
         private static bool _loaded;
         private static string? _loadError;
         private static string _loadWarning = string.Empty;
+
+        /// <summary>测试用：在真正写 live 文件前触发，可注入失败验证原子回滚。</summary>
+        internal static Action? BeforeWriteForTest { get; set; }
 
         /// <summary>文件路径（跟着数据目录 / 便携模式走）。</summary>
         public static string FilePath => Path.Combine(AppSettings.SettingsDirectory, FileName);
@@ -324,6 +327,7 @@ namespace 播放器.Core
                 _loaded = true;
                 _loadError = null;
                 _loadWarning = string.Empty;
+                BeforeWriteForTest = null;
                 Entries.Clear();
 
                 try
@@ -464,6 +468,7 @@ namespace 播放器.Core
                     Entries = copy.Select(Clone).ToList()
                 };
 
+                BeforeWriteForTest?.Invoke();
                 SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(document, JsonOptions));
                 return true;
             }

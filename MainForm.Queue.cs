@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -14,7 +15,8 @@ namespace 播放器
     /// <para>
     /// 队列和列表是两件事：插播时<b>不动列表的当前项</b>（<c>PlayIndex(…, keepCurrent: true)</c>），
     /// 所以"回到列表继续"是从插播之前那一项的下一条接着走——这正是按「下一首播放」时想要的意思。
-    /// 队列不落盘，关掉程序就没了（见 <see cref="PlaybackQueue"/>）。
+    /// 队列模型不单独写文件；1.49.0 起队序随会话快照 v3 保存 / 恢复（见
+    /// <see cref="PlaybackQueue"/>）。窗口内的撤销是另一回事，关闭窗口即丢。
     /// </para>
     /// </summary>
     public partial class MainForm
@@ -151,9 +153,11 @@ namespace 播放器
         {
             var dialog = new PlaybackQueueDialog(
                 BuildQueueRows(),
-                RemoveQueueEntry,
-                MoveQueueEntry,
-                ClearPlayNextQueue);
+                RemoveQueueEntries,
+                MoveQueueEntriesBy,
+                MoveQueueEntriesBefore,
+                ClearPlayNextQueue,
+                RestoreQueueOrder);
 
             dialog.ApplyPalette(_palette);
             dialog.FormClosed += (s, e) =>
@@ -198,43 +202,118 @@ namespace 播放器
         internal static string QueueEntryLocation(string path) =>
             MediaFormats.IsStreamUri(path) ? RecentStreams.Describe(path) : path;
 
-        private void RemoveQueueEntry(string path)
+        private List<int> ResolveQueueIndices(IReadOnlyList<string> paths)
         {
-            var label = QueueEntryTitle(path, FindQueuePlaylistItem(path));
+            var indices = new List<int>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            if (!_queue.Remove(path))
+            foreach (var path in paths)
+            {
+                if (string.IsNullOrEmpty(path) || !seen.Add(path)) continue;
+                var index = _queue.IndexOf(path);
+                if (index >= 0) indices.Add(index);
+            }
+
+            indices.Sort();
+            return indices;
+        }
+
+        /// <summary>窗口多选移除：按路径重新核对下标，一次提交、一次通知。</summary>
+        private bool RemoveQueueEntries(IReadOnlyList<string> paths)
+        {
+            var indices = ResolveQueueIndices(paths);
+
+            if (indices.Count == 0)
             {
                 RefreshQueueViews();
-                return;
+                return false;
+            }
+
+            var removed = _queue.RemoveMany(indices);
+            if (removed == 0)
+            {
+                RefreshQueueViews();
+                return false;
             }
 
             RefreshQueueViews();
-            SetStatus($"已从下一首队列移除「{label}」");
+            SetStatus(removed == 1
+                ? "已从下一首队列移除 1 条"
+                : $"已从下一首队列移除 {removed} 条");
+            return true;
         }
 
-        private void MoveQueueEntry(string path, int delta)
+        /// <summary>窗口上移 / 下移：把选中的路径当成一个块，只移一个队位。</summary>
+        private bool MoveQueueEntriesBy(IReadOnlyList<string> paths, int delta)
         {
-            if (delta != -1 && delta != 1) return;
+            if (delta != -1 && delta != 1) return false;
 
-            var index = _queue.IndexOf(path);
-            var target = index + delta;
-
-            if (index < 0 || target < 0 || target >= _queue.Count)
+            var indices = ResolveQueueIndices(paths);
+            if (indices.Count == 0)
             {
                 RefreshQueueViews();
-                return;
+                return false;
             }
 
-            if (!_queue.Move(index, target)) return;
+            var boundary = delta == -1
+                ? indices[0] - 1
+                : indices[^1] + 2;
 
-            RefreshQueueViews();
-            SetStatus("已调整下一首队列顺序");
+            return MoveQueueBlock(indices, boundary);
         }
 
-        private PlaylistItem? FindQueuePlaylistItem(string path)
+        /// <summary>窗口拖动：落点用“插在移动前哪条路径之前”表达，null 表示队尾。</summary>
+        private bool MoveQueueEntriesBefore(IReadOnlyList<string> paths, string? beforePath)
         {
-            var index = _playlist.IndexOfPath(path);
-            return index >= 0 && index < _playlist.Count ? _playlist.Items[index] : null;
+            var indices = ResolveQueueIndices(paths);
+            if (indices.Count == 0)
+            {
+                RefreshQueueViews();
+                return false;
+            }
+
+            var boundary = beforePath == null ? _queue.Count : _queue.IndexOf(beforePath);
+            if (boundary < 0)
+            {
+                // 作为落点的路径已经被外部改掉：不硬猜位置，只刷新成真实队序。
+                RefreshQueueViews();
+                return false;
+            }
+
+            return MoveQueueBlock(indices, boundary);
+        }
+
+        private bool MoveQueueBlock(List<int> indices, int boundary)
+        {
+            if (boundary < 0 || boundary > _queue.Count) return false;
+
+            var moved = _queue.MoveMany(indices, boundary);
+            if (moved.Count == 0) return false;
+
+            RefreshQueueViews();
+            SetStatus(moved.Count == 1
+                ? "已调整下一首队列顺序"
+                : $"已调整下一首队列顺序（{moved.Count} 项）");
+            return true;
+        }
+
+        /// <summary>
+        /// 窗口撤销 / 重做恢复整个队序：先核对当前队序仍是记录里的 after（或 before），
+        /// 再一次性替换，避免迟到刷新把已自然播掉的条目改回来。
+        /// </summary>
+        private bool RestoreQueueOrder(
+            IReadOnlyList<string> expected, IReadOnlyList<string> target)
+        {
+            if (!PlaybackQueueDialog.PathsEqual(_queue.Paths, expected)
+                || !_queue.ReplaceAll(target))
+            {
+                RefreshQueueViews();
+                return false;
+            }
+
+            RefreshQueueViews();
+            SetStatus("已恢复下一首队列的先前顺序");
+            return true;
         }
 
         /// <summary>把列表里选中的那几项排进「下一首播放」（右键菜单与「播放」菜单共用）。</summary>
@@ -311,12 +390,12 @@ namespace 播放器
                     + $"（队列里现在有 {_queue.Count} 项）");
         }
 
-        private void ClearPlayNextQueue()
+        private bool ClearPlayNextQueue()
         {
             if (_queue.Count == 0)
             {
                 SetStatus("「下一首播放」队列本来就是空的");
-                return;
+                return false;
             }
 
             var count = _queue.Count;
@@ -324,6 +403,7 @@ namespace 播放器
             RefreshQueueViews();
 
             SetStatus($"已清空「下一首播放」队列（{count} 项）");
+            return true;
         }
 
         /// <summary>

@@ -175,6 +175,20 @@ namespace 播放器.Core
     /// </summary>
     public static partial class Meting
     {
+        /// <summary>项目公开仓库；Meting 的 User-Agent 用它标识来源，不读设置、不带查询参数。</summary>
+        internal const string RepositoryUrl = "https://github.com/non266/local-player";
+
+        /// <summary>User-Agent 里的程序版本；发版时与 csproj 一起更新。</summary>
+        internal const string UserAgentVersion = "1.50";
+
+        /// <summary>Meting API、歌词与封面（含 <c>type=song</c> 兜底）共用的来源标记。</summary>
+        internal const string UserAgentClient =
+            "local-player/" + UserAgentVersion + " (Meting client; " + RepositoryUrl + ")";
+
+        /// <summary>分享短链展开使用的来源标记。</summary>
+        internal const string UserAgentShortLink =
+            "local-player/" + UserAgentVersion + " (Meting short link; " + RepositoryUrl + ")";
+
         /// <summary>所有者指定的测试地址；不会自动发请求，只用于提示与「填入测试地址」。</summary>
         public const string TestBaseUrl = "https://api.injahow.cn/meting/";
 

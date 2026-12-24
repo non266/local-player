@@ -36,6 +36,14 @@ namespace SmokeTest
 
             public readonly List<string> Paths = new List<string>();
 
+            /// <summary>每个请求收到的 User-Agent（没带就是空串），用来核对来源标记真的上了线。</summary>
+            public readonly List<string> UserAgents = new List<string>();
+
+            public string[] UserAgentSnapshot()
+            {
+                lock (UserAgents) return UserAgents.ToArray();
+            }
+
             private void Serve()
             {
                 while (_running)
@@ -55,8 +63,15 @@ namespace SmokeTest
 
                         var requestLine = header.Split('\n').FirstOrDefault() ?? string.Empty;
                         var path = requestLine.Split(' ').ElementAtOrDefault(1) ?? "/";
+                        var userAgentLine = header.Split('\n')
+                            .Select(line => line.TrimEnd('\r'))
+                            .FirstOrDefault(line => line.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
+                        var userAgent = userAgentLine == null
+                            ? string.Empty
+                            : userAgentLine.Substring("User-Agent:".Length).Trim();
 
                         lock (Paths) Paths.Add(path);
+                        lock (UserAgents) UserAgents.Add(userAgent);
 
                         var (status, contentType, body) = Route(path);
 

@@ -12,8 +12,8 @@ namespace 播放器.Core
     /// <b>增删改、排序、筛选只经过这里</b>，界面（ListView / 菜单 / 歌单窗口）只读或调方法。
     /// </para>
     /// <para>
-    /// 排序与筛选是"这一次界面怎么排/怎么筛"，所以排序依据写回 <see cref="AppSettings"/>
-    /// （下次启动照旧），筛选词不落盘（跟以前一样）。
+    /// 排序与筛选是"这一次界面怎么排/怎么筛"：排序依据写回 <see cref="AppSettings"/>
+    /// （下次启动照旧）；筛选词不写设置，1.49.0 起随会话快照 v3 保存 / 恢复。
     /// </para>
     /// </summary>
     public sealed class PlaylistWorkspace
@@ -39,7 +39,7 @@ namespace 播放器.Core
         /// <summary>有序的播放列表模型。所有条目都在这里，不再另存一份。</summary>
         public Playlist List { get; }
 
-        /// <summary>「下一首播放」队列（纯内存，关掉程序就没了）。</summary>
+        /// <summary>「下一首播放」队列（模型只在内存；队序由主窗体随会话快照 v3 保存 / 恢复，不另写文件）。</summary>
         public PlaybackQueue Queue { get; }
 
         public PlaylistSortField SortField { get; private set; }

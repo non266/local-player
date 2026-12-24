@@ -519,6 +519,26 @@ Assert-Absent "README.md" $readme "不迁移播放历史" "1.49.0 起重新定�
 Assert-Absent "docs\介绍.md" $intro "筛选词仍不落盘" "1.49.0 起筛选词随会话快照 v3 恢复"
 Assert-Absent "docs\参考手册.md" $reference "不迁移播放历史" "1.49.0 起重新定位会迁移播放记忆，旧口径不能留着"
 
+# 1.50.0：下一首队列窗口二期（多选 / 拖动 / 撤销）+ Meting User-Agent 带仓库与真实版本。
+Assert-Contains "README.md" $readme "下一首队列窗口（1.47.0 / 1.50.0）" "README 要写 1.50.0 的队列窗口二期"
+Assert-Contains "README.md" $readme "Meting 来源标识（1.50.0）" "README 要写 1.50.0 的 Meting 来源标识"
+Assert-Contains "README.md" $readme "local-player/1.50" "README 要写真实的 Meting User-Agent 产品名与版本"
+Assert-Contains "docs\介绍.md" $intro "下一首队列窗口（1.47.0 / 1.50.0）" "介绍要写 1.50.0 的队列窗口二期"
+Assert-Contains "docs\介绍.md" $intro "Meting 来源标识（1.50.0）" "介绍要写 1.50.0 的 Meting 来源标识"
+Assert-Contains "docs\参考手册.md" $reference "（1.50.0 二期）" "参考手册要写 1.50.0 的队列窗口二期"
+Assert-Contains "docs\参考手册.md" $reference "Meting 来源标识（1.50.0）" "参考手册要写 1.50.0 的 Meting 来源标识"
+Assert-Contains "docs\参考手册.md" $reference "local-player/1.50" "参考手册要写真实 User-Agent 的产品名与版本"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "下一首队列窗口二期与 Meting 来源标识（1.50.0）" "ARCHITECTURE 要写 1.50.0"
+Assert-Contains "docs\维护手册.md" $manual "B70" "维护手册要补 B70"
+Assert-Contains "docs\维护手册.md" $manual "B71" "维护手册要补 B71"
+Assert-Contains "CHANGELOG.md" $changelog "1.50.0" "CHANGELOG 要写 1.50.0"
+Assert-Contains "CHANGELOG.md" $changelog "下一首队列窗口二期" "CHANGELOG 要写队列窗口二期"
+Assert-Contains "CHANGELOG.md" $changelog "local-player/1.50" "CHANGELOG 要写 Meting User-Agent 的真实产品名与版本"
+Assert-Absent "README.md" $readme "单条选择，只做上移 / 下移 / 移除所选 / 清空，不拖拽、不批量、不撤销" "1.50.0 起队列窗口不再只有单条选择"
+Assert-Absent "docs\介绍.md" $intro "只做上移 / 下移 / 移除所选 / 清空，不拖拽、不批量、不撤销" "1.50.0 起队列窗口不再只有单条选择"
+Assert-Absent "docs\参考手册.md" $reference "窗口只做单条选择、不拖拽、不批量、不撤销" "1.50.0 起队列窗口不再只有单条选择"
+Assert-Absent "docs\参考手册.md" $reference "窗口不写设置、不保存几何；外部改动按路径重选，路径消失就清选择。" "1.50.0 起队列窗口多了窗口内撤销与外部清历史"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

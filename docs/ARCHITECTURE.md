@@ -9,19 +9,21 @@
 
 ## 1. 现状（数字是量出来的，不是估的）
 
-1.49.0 新增 `PlaybackHistory.Relocate` / `OnlineCache.Relocate` / `MetingIds.Batch` 三个产品文件，
-冒烟新增 `Program.RelocationMemory` / `Program.Meting.Transfer` / `Program.PlaylistSession.V3`，
-仍是第 37 个运行步骤 / 第 42 项检查；详情见 §68。
+1.50.0 新增 `Ui/PlaybackQueueDialog.Reorder` / `.History` 两个产品 partial 文件，没有新增测试文件；
+仍是第 37 个运行步骤 / 第 42 项检查；详情见 §69。上一版新增的三个产品文件与三个测试分部见 §68。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 74,252 行 / **263 个文件** |
-| `Core/` | 27,690 行 / 122 个文件 |
-| `Ui/` | 27,222 行 / 89 个文件 |
-| `MainForm*` 这一族 partial | 19,263 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 47,688 行 / 132 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 74,928 行 / **265 个文件** |
+| `Core/` | 27,817 行 / 122 个文件 |
+| `Ui/` | 27,691 行 / 91 个文件 |
+| `MainForm*` 这一族 partial | 19,343 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 48,275 行 / 132 个文件 |
 
-> 数字最后一次量是在 **2026-12-22（1.49.0：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期）**。
+> 数字最后一次量是在 **2026-12-24（1.50.0：下一首队列窗口二期与 Meting 来源标识）**。
+>
+> 1.49.0 那一版的记录（2026-12-22：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期）：
+> 新增三个产品文件与三个测试分部，详情见 §68。
 >
 > 1.47.0 那一版的记录（2026-12-18：下一首队列窗口 + 筛选内调整顺序）：
 > 新增 `Ui/PlaybackQueueDialog` 一个产品文件与 `Program.PlaybackQueueDialog` /
@@ -2812,3 +2814,51 @@ ThumbnailQueue（专用线程）
   损坏文件 / 窗口多选和布局，C 的 v3 归一化、v1/v2 兼容、主窗体恢复与只改队列 / 筛词的草稿。
 - 设置仍 **7 组 / 98 项**、命令目录仍 36 条 / 37 键；不改 m3u、缩略图、安装器或依赖。没有新设置字段。
   最终 release-check、docs-check 与变异结果回填到 [1.49.0计划.md](1.49.0计划.md) 与 CHANGELOG。
+
+## 69. 下一首队列窗口二期与 Meting 来源标识（1.50.0）
+
+### 69.1 队列模型：一次操作一次通知
+
+- `Core/PlaybackQueue` 新增三个原子操作：`MoveMany(indexes, insertBefore)` 按移动前的边界坐标把
+  选中项当成一个块，保持块内顺序；全选、空选择、越界和落点在块首尾范围内都是 no-op，返回移动后
+  的新下标。`RemoveMany(indexes)` 去重越界后一次删完，返回实际删掉的条数。`ReplaceAll(paths)` 供
+  撤销 / 重做恢复整个队序：空项、重复项、超 20 条整次拒绝，合法输入原样换入；相同序列接受但不发通知。
+- 三个操作只在真正改动时各发一次 `Changed`，且不改变 `Enqueue` / `Dequeue` / `ReplacePath` 的原语义。
+  队列模型仍只在内存里，不单独写文件；1.49.0 的快照 v3 与 1.5 秒草稿去抖照旧，批量操作走同一个
+  `Changed` 出口，所以最终队序仍会被 `session-draft.json` / `session-last.json` 带上。
+
+### 69.2 窗口：路径身份、块拖动与窗口内撤销
+
+- `Ui/PlaybackQueueDialog` 改 `partial`，选择由单个路径改为路径集合 + 焦点路径；`MultiSelect` 打开，
+  `Ui/PlaybackQueueDialog.Reorder` 处理内部行拖动，`Ui/PlaybackQueueDialog.History` 处理最多 8 步的
+  `before / after / affectedPaths` 快照栈。`Ctrl+Z` / `Ctrl+Y` 由窗口的 `ProcessCmdKey` 先消费，
+  没有历史也返回已处理，不穿透到播放列表撤销。
+- 窗口动作仍只提交所选**路径**。`MainForm.Queue` 在执行瞬间重新查当前下标：上 / 下移把选中项当块各
+  走一个队位；拖动把插入边界换算成“移动前插在哪条路径之前”（队尾用 `null`）；移除一次删所选并把
+  选择交给原最大被删位置之后的第一条幸存项。`RefreshQueueViews` 仍是菜单 / 列表 `▶` / 窗口的统一刷新出口。
+- 撤销 / 重做恢复整个队序之前，主窗体先核对当前序列仍等于记录的 after（重做时是 before），再
+  `ReplaceAll`；核对失败只刷新、清历史，不覆盖已被自然出队等外部变化改掉的队列。窗口只在路径序列
+  真的变了、且不是本次编辑时才清两栈；仅标题 / 详情刷新不清。窗口关闭、清空后历史不落盘，
+  队列编辑也不进 `PlaylistEditHistory`。
+
+### 69.3 Meting User-Agent：合法产品名与仓库地址
+
+- `Core/Meting` 收一份 `RepositoryUrl` / `UserAgentVersion`，由它拼出
+  `UserAgentClient = local-player/1.50 (Meting client; https://github.com/non266/local-player)` 与
+  `UserAgentShortLink`（用途换 `Meting short link`）。API、歌词、封面及 `type=song` 兜底共用
+  `Meting.Http` 的 `HttpClient`；短链展开的独立客户端也改用同一组常量。
+- 旧的 `播放器/1.49 (Meting client)` 不是合法的 `ProductInfoHeaderValue`（产品名不是 ASCII token），
+  `UserAgent.ParseAdd` 抛异常后被 `catch` 吞掉，真实请求没有这个头。1.50.0 改 ASCII 产品名后
+  假服务器能在四路请求头里读到完整值；头里只有静态版本与公开仓库地址，不带 API 查询参数 / token、
+  Cookie 或用户输入。请求地址、超时、重定向白名单与缓存都不变，非 Meting 的 UA 不动。
+
+### 69.4 测试、边界与结果
+
+- `Program.PlaybackQueueDialog` 扩成第 6 项的模型 / 窗口状态 / 主窗体三段：块移动、移除、拖动 no-op、
+  批量接手、撤销重做 / 深度、外部刷新失配与 `Ctrl+Z` 不穿透；`Program.PlaylistSession.V3` 增加
+  移动 / 移除 / 撤销都写草稿的等待断言；`Program.Meting` 的假服务器与短链 handler 读实际请求头，
+  列表 / 歌词 / 封面 / 兜底 / 短链都核对版本与仓库地址。仍 **37 个运行步骤 / 42 项检查**。
+- 无新设置、快捷键、依赖，不改 m3u、快照 v3 / `online-cache` / `history.json` / `Meting ID.json`
+  或安装器。`ui` 多出两个 partial 产品文件（`PlaybackQueueDialog.Reorder` / `.History`）。
+  17 条有效变异全部按预期变红并还原；最终 release-check、docs-check 与数字回填到
+  [1.50.0计划.md](1.50.0计划.md) 与 CHANGELOG。

@@ -132,6 +132,17 @@ namespace SmokeTest
                             + "，最后请求 " + success.LastUrl + "）");
                     return false;
                 }
+
+                if (success.UserAgents.Count != 2
+                    || success.UserAgents.Any(agent =>
+                        !string.Equals(agent, Meting.UserAgentShortLink, StringComparison.Ordinal))
+                    || !Meting.UserAgentShortLink.Contains("local-player/1.50", StringComparison.Ordinal)
+                    || !Meting.UserAgentShortLink.Contains(Meting.RepositoryUrl, StringComparison.Ordinal))
+                {
+                    Log(41, "Meting 短链：每一跳没有带上含版本与仓库地址的 User-Agent（收到 "
+                            + string.Join(" | ", success.UserAgents) + "）");
+                    return false;
+                }
             }
 
             var qq = new FakeShortLinkHandler()
@@ -376,6 +387,8 @@ namespace SmokeTest
 
             public string LastUrl { get; private set; } = string.Empty;
 
+            public List<string> UserAgents { get; } = new List<string>();
+
             public FakeShortLinkHandler Add(string url, int status, string? location)
             {
                 _routes[url] = (status, location);
@@ -391,6 +404,7 @@ namespace SmokeTest
 
                 var url = request.RequestUri?.AbsoluteUri ?? string.Empty;
                 LastUrl = url;
+                UserAgents.Add(request.Headers.UserAgent.ToString());
 
                 if (!_routes.TryGetValue(url, out var route))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));

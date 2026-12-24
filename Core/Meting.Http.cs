@@ -16,8 +16,6 @@ namespace 播放器.Core
 
         private static readonly HttpClient Client = CreateClient();
 
-        private const string UserAgent = "播放器/1.49 (Meting client)";
-
         /// <summary>
         /// 发一次请求并解析。网络 / 协议层失败都返回 <see cref="MetingFetchResult"/>，
         /// 只有调用方主动取消才抛 <see cref="OperationCanceledException"/>。
@@ -152,7 +150,7 @@ namespace 播放器.Core
 
             try
             {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentClient);
                 client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/plain, */*");
             }
             catch (Exception ex)

@@ -22,8 +22,9 @@ namespace 播放器.Core
     /// <summary>
     /// 「下一首播放」队列：临时插播用的队伍。
     /// <para>
-    /// <b>纯逻辑，只认路径</b>：它不碰播放列表、也不落盘——队列是"这一次听的时候想插播什么"，
-    /// 关掉程序就没了才对（下次打开时那几首多半已经不想插播了）。
+    /// <b>纯逻辑，只认路径</b>：它不碰播放列表、也不直接写文件——队列是"这一次听的时候想插播什么"。
+    /// 模型本身只在内存里；1.49.0 起，主窗体会把队序随会话快照（v3）保存和恢复，
+    /// 但这不是模型的职责，也不另写一份队列文件。
     /// 入队时去重、有条数上限（再多就不是"插播"而是"重排整个列表"了）。
     /// </para>
     /// <para>
@@ -95,6 +96,120 @@ namespace 播放器.Core
             var path = _paths[fromIndex];
             _paths.RemoveAt(fromIndex);
             _paths.Insert(toIndex, path);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        /// <summary>
+        /// 把 <paramref name="indexes"/> 选中的条目当成一个块移走，按原相对顺序插到
+        /// 移动前的 <paramref name="insertBefore"/> 之前（1.50.0）。
+        /// <para>
+        /// 与 <see cref="Playlist.MoveMany"/> 一样，落点用移动前的坐标；落点还在选中块的
+        /// 首尾范围里（含两端）就不压缩中间未选中的条目，算一次 no-op。全选、空选择、
+        /// 越界下标也都不改。返回值是移动后这些条目的新下标（升序）；没有移动返回空表。
+        /// 真正移动时只发一次 <see cref="Changed"/>。
+        /// </para>
+        /// </summary>
+        public IReadOnlyList<int> MoveMany(IEnumerable<int> indexes, int insertBefore)
+        {
+            if (indexes == null || insertBefore < 0 || insertBefore > _paths.Count)
+                return Array.Empty<int>();
+
+            var targets = new List<int>();
+            var seen = new HashSet<int>();
+
+            foreach (var index in indexes)
+            {
+                if (index < 0 || index >= _paths.Count || !seen.Add(index)) continue;
+                targets.Add(index);
+            }
+
+            if (targets.Count == 0 || targets.Count == _paths.Count) return Array.Empty<int>();
+
+            targets.Sort();
+
+            // 落点仍在块的跨度里，不算移动；否则非连续选择会把中间未选中的条目压走。
+            if (insertBefore >= targets[0] && insertBefore <= targets[^1] + 1)
+                return Array.Empty<int>();
+
+            var block = new List<string>(targets.Count);
+            foreach (var index in targets) block.Add(_paths[index]);
+
+            var removedBefore = 0;
+            foreach (var index in targets) if (index < insertBefore) removedBefore++;
+
+            for (var i = targets.Count - 1; i >= 0; i--) _paths.RemoveAt(targets[i]);
+
+            var at = insertBefore - removedBefore;
+            _paths.InsertRange(at, block);
+            Changed?.Invoke(this, EventArgs.Empty);
+
+            var moved = new List<int>(block.Count);
+            for (var i = 0; i < block.Count; i++) moved.Add(at + i);
+            return moved;
+        }
+
+        /// <summary>
+        /// 按下标一次移除多条（1.50.0）。越界与重复下标忽略；真正删掉至少一条才发一次
+        /// <see cref="Changed"/>，返回删掉的条数。空列表与不存在的下标是 no-op。
+        /// </summary>
+        public int RemoveMany(IEnumerable<int> indexes)
+        {
+            if (indexes == null) return 0;
+
+            var targets = new HashSet<int>();
+
+            foreach (var index in indexes)
+                if (index >= 0 && index < _paths.Count) targets.Add(index);
+
+            if (targets.Count == 0) return 0;
+
+            var sorted = new List<int>(targets);
+            sorted.Sort();
+            for (var i = sorted.Count - 1; i >= 0; i--) _paths.RemoveAt(sorted[i]);
+
+            Changed?.Invoke(this, EventArgs.Empty);
+            return sorted.Count;
+        }
+
+        /// <summary>
+        /// 原子换成一整个队序（1.50.0）：窗口撤销 / 重做恢复快照时使用。
+        /// <para>
+        /// 空项、重复路径（按现有不区分大小写的口径）或超过 <see cref="Capacity"/> 都整次拒绝，
+        /// 队列与 <see cref="Changed"/> 都不动，返回假。合法输入会原样换入（不裁剪空白）；
+        /// 空表可以清空。接受即返回真，但只有实际顺序 / 路径内容变了才发一次
+        /// <see cref="Changed"/>。
+        /// </para>
+        /// </summary>
+        public bool ReplaceAll(IReadOnlyList<string>? paths)
+        {
+            if (paths == null || paths.Count > Capacity) return false;
+
+            var accepted = new List<string>(paths.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var path in paths)
+            {
+                if (string.IsNullOrEmpty(path) || !seen.Add(path)) return false;
+                accepted.Add(path);
+            }
+
+            var same = accepted.Count == _paths.Count;
+
+            if (same)
+            {
+                for (var i = 0; i < accepted.Count; i++)
+                {
+                    if (string.Equals(accepted[i], _paths[i], StringComparison.Ordinal)) continue;
+                    same = false;
+                    break;
+                }
+            }
+
+            if (same) return true;
+
+            _paths.Clear();
+            _paths.AddRange(accepted);
             Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }

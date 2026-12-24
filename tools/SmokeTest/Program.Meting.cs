@@ -391,6 +391,19 @@ namespace SmokeTest
                 return false;
             }
 
+            var agents = server.UserAgentSnapshot();
+
+            if (agents.Length < 4
+                || agents.Any(agent => !string.Equals(agent, Meting.UserAgentClient, StringComparison.Ordinal))
+                || !Meting.UserAgentClient.Contains("local-player/1.50", StringComparison.Ordinal)
+                || !Meting.UserAgentClient.Contains(Meting.RepositoryUrl, StringComparison.Ordinal)
+                || agents.Any(agent => agent.Contains("smoke-token", StringComparison.OrdinalIgnoreCase)))
+            {
+                Log(41, "Meting 固定查询 HTTP：列表 / 歌词 / 封面 / 兜底没有全部带上含版本与仓库地址的 User-Agent（收到 "
+                        + string.Join(" | ", agents) + "）");
+                return false;
+            }
+
             return true;
         }
 

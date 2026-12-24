@@ -292,7 +292,9 @@ namespace SmokeTest
                 return false;
             }
 
+            var expectedQueue = new[] { media[0], media[1] };
             var enqueueResult = form.Queue.Enqueue(media[0]);
+            form.Queue.Enqueue(media[1]);
             var countAfterEnqueue = form.Queue.Count;
             form.ApplyPlaylistFilterForTest("track2");
             var countAfterFilter = form.Queue.Count;
@@ -307,7 +309,7 @@ namespace SmokeTest
                     seenDraftStates.Add(
                         after.SavedAtUtc.ToString("HH:mm:ss.fff") + "/" + after.QueuePaths.Count + "/" + after.Filter);
 
-                    if (after.QueuePaths.SequenceEqual(new[] { media[0] }, StringComparer.OrdinalIgnoreCase) &&
+                    if (after.QueuePaths.SequenceEqual(expectedQueue, StringComparer.OrdinalIgnoreCase) &&
                         after.Filter == "track2")
                     {
                         break;
@@ -328,6 +330,80 @@ namespace SmokeTest
                         + (leftover?.QueuePaths.Count ?? -1) + "，筛选「" + (leftover?.Filter ?? "null")
                         + "」，" + draftError + "；见到 " + string.Join(" | ", seenDraftStates) + "）");
                 return false;
+            }
+
+            // 窗口里的成块移动、批量移除与撤销都走原有 Changed 出口：每次都要落到草稿。
+            播放器.Core.SessionSnapshot? WaitForDraftQueue(IReadOnlyList<string> expected)
+            {
+                var deadline = DateTime.UtcNow.AddMilliseconds(7000);
+
+                while (DateTime.UtcNow < deadline)
+                {
+                    if (store.TryLoadDraft(out var candidate, out _) && candidate != null
+                        && candidate.QueuePaths.SequenceEqual(expected, StringComparer.OrdinalIgnoreCase))
+                        return candidate;
+
+                    PumpMessages(80);
+                }
+
+                return null;
+            }
+
+            var queueDialog = form.OpenPlaybackQueueDialogForTest();
+            PumpMessages(150);
+
+            try
+            {
+                if (queueDialog.RowsForTest.Count != 2
+                    || !queueDialog.RowsForTest[0].Path.Equals(media[0], StringComparison.OrdinalIgnoreCase)
+                    || !queueDialog.RowsForTest[1].Path.Equals(media[1], StringComparison.OrdinalIgnoreCase))
+                {
+                    Log(17, "会话 v3：队列窗口没有列出待验的 [media0, media1]");
+                    return false;
+                }
+
+                queueDialog.SelectRowForTest(1);
+                queueDialog.UpButtonForTest.PerformClick();
+
+                var movedDraft = WaitForDraftQueue(new[] { media[1], media[0] });
+                if (movedDraft == null || !form.Queue.Paths.SequenceEqual(
+                        new[] { media[1], media[0] }, StringComparer.OrdinalIgnoreCase))
+                {
+                    Log(17, "会话 v3：队列窗口成块移动后，草稿没有写出新的队首顺序");
+                    return false;
+                }
+
+                queueDialog.UndoButtonForTest.PerformClick();
+                var undonedDraft = WaitForDraftQueue(expectedQueue);
+                if (undonedDraft == null || !form.Queue.Paths.SequenceEqual(
+                        expectedQueue, StringComparer.OrdinalIgnoreCase))
+                {
+                    Log(17, "会话 v3：撤销队列移动后，草稿没有回到原队序");
+                    return false;
+                }
+
+                queueDialog.SelectRowsForTest(0, 1);
+                queueDialog.RemoveButtonForTest.PerformClick();
+                var clearedDraft = WaitForDraftQueue(Array.Empty<string>());
+                if (clearedDraft == null || form.Queue.Count != 0)
+                {
+                    Log(17, "会话 v3：窗口批量移除后，草稿没有写出空队列");
+                    return false;
+                }
+
+                queueDialog.UndoButtonForTest.PerformClick();
+                var restoredDraft = WaitForDraftQueue(expectedQueue);
+                if (restoredDraft == null || !form.Queue.Paths.SequenceEqual(
+                        expectedQueue, StringComparer.OrdinalIgnoreCase))
+                {
+                    Log(17, "会话 v3：撤销批量移除后，草稿没有恢复完整队序");
+                    return false;
+                }
+            }
+            finally
+            {
+                queueDialog.Close();
+                PumpMessages(120);
             }
 
             form.Close();

@@ -58,6 +58,20 @@ namespace 播放器.Core
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? SubtitleTrackId { get; set; }
+
+        /// <summary>
+        /// 这个文件上次明确设置的播放倍速；<c>null</c> = 跟随全局默认。
+        /// <para>1.0 也是有效覆盖，所以必须用可空值而不是拿 0 / 1 当“没记过”。</para>
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public float? Rate { get; set; }
+
+        /// <summary>
+        /// 这个文件上次成功加载的本地外挂字幕完整路径；<c>null</c> = 没有外挂记忆。
+        /// 只存路径，不存字幕内容；网络路径不记。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ExternalSubtitlePath { get; set; }
     }
 
     /// <summary>
@@ -382,6 +396,118 @@ namespace 播放器.Core
             return audioTrackId != null || subtitleTrackId != null;
         }
 
+        /// <summary>引擎实际接受的速度范围；历史里的坏值 / 越界值当作没记过。</summary>
+        public static bool IsValidRememberedRate(float rate) =>
+            !float.IsNaN(rate) && !float.IsInfinity(rate) && rate >= 0.25f && rate <= 4.0f;
+
+        /// <summary>
+        /// 记住某个文件明确设置的倍速。和延迟 / 旋转一样不改 <see cref="PlaybackRecord.LastPlayedUtc"/>；
+        /// 网络流与光盘不记，显式 1.0 也照记。
+        /// </summary>
+        public void RecordRate(string filePath, float rate)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return;
+            if (MediaFormats.IsLocationUri(filePath)) return;
+            if (!IsValidRememberedRate(rate)) return;
+
+            if (!_records.TryGetValue(filePath, out var record))
+            {
+                record = new PlaybackRecord { FilePath = filePath };
+                _records[filePath] = record;
+            }
+
+            if (record.Rate.HasValue && Math.Abs(record.Rate.Value - rate) < 0.0001f) return;
+
+            record.Rate = rate;
+            _dirty = true;
+        }
+
+        /// <summary>取这个文件的倍速覆盖；没记过或是坏值时返回 false。</summary>
+        public bool TryGetRate(string filePath, out float rate)
+        {
+            rate = 0;
+
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            if (!_records.TryGetValue(filePath, out var record)) return false;
+            if (!record.Rate.HasValue || !IsValidRememberedRate(record.Rate.Value)) return false;
+
+            rate = record.Rate.Value;
+            return true;
+        }
+
+        /// <summary>忘掉一个文件的倍速覆盖，让它重新跟随全局默认；其它记忆不变。</summary>
+        public bool ClearRate(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            if (!_records.TryGetValue(filePath, out var record) || !record.Rate.HasValue) return false;
+
+            record.Rate = null;
+            _dirty = true;
+            return true;
+        }
+
+        /// <summary>
+        /// 记住成功加载过的本地外挂字幕路径。只接受绝对、本地、现有字幕格式的路径；
+        /// 不检查磁盘也不改动字幕文件，调用方负责只在真正加载成功后调用。
+        /// </summary>
+        public bool RecordExternalSubtitle(string filePath, string? subtitlePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(subtitlePath)) return false;
+            if (MediaFormats.IsLocationUri(filePath)) return false;
+
+            string full;
+
+            try
+            {
+                if (!Path.IsPathRooted(subtitlePath)) return false;
+                full = Path.GetFullPath(subtitlePath);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            if (MediaFormats.IsNetworkPath(full) || !MediaFormats.IsSubtitleFile(full)) return false;
+
+            if (!_records.TryGetValue(filePath, out var record))
+            {
+                record = new PlaybackRecord { FilePath = filePath };
+                _records[filePath] = record;
+            }
+
+            if (string.Equals(record.ExternalSubtitlePath, full, StringComparison.OrdinalIgnoreCase)) return false;
+
+            record.ExternalSubtitlePath = full;
+            _dirty = true;
+            return true;
+        }
+
+        /// <summary>取记住的外挂字幕完整路径；没记过时返回 false。</summary>
+        public bool TryGetExternalSubtitle(string filePath, out string? subtitlePath)
+        {
+            subtitlePath = null;
+
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            if (!_records.TryGetValue(filePath, out var record)) return false;
+            if (string.IsNullOrWhiteSpace(record.ExternalSubtitlePath)) return false;
+
+            subtitlePath = record.ExternalSubtitlePath;
+            return true;
+        }
+
+        /// <summary>清掉一个文件的外挂字幕记忆；其它记忆不变。</summary>
+        public bool ClearExternalSubtitle(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            if (!_records.TryGetValue(filePath, out var record) ||
+                string.IsNullOrWhiteSpace(record.ExternalSubtitlePath))
+                return false;
+
+            record.ExternalSubtitlePath = null;
+            _dirty = true;
+            return true;
+        }
+
         /// <summary>只清掉播放进度，保留"最近播放"。</summary>
         public void ClearPositions()
         {
@@ -414,7 +540,9 @@ namespace 播放器.Core
                     record.SubtitleDelayMilliseconds == 0 &&
                     record.LyricsOffsetMilliseconds == 0 &&
                     record.AudioTrackId == null &&
-                    record.SubtitleTrackId == null)
+                    record.SubtitleTrackId == null &&
+                    record.Rate == null &&
+                    record.ExternalSubtitlePath == null)
                 {
                     continue;
                 }

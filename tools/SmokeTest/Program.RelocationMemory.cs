@@ -24,6 +24,9 @@ namespace SmokeTest
                 moved.RecordLyricsOffset(oldMove, 700);
                 moved.RecordRotation(oldMove, ScreenRotation.Clockwise90);
                 moved.RecordTracks(oldMove, 2, -1);
+                moved.RecordRate(oldMove, 1.0f);
+                var movedSubtitle = Path.Combine(root, "old-side.srt");
+                moved.RecordExternalSubtitle(oldMove, movedSubtitle);
                 var moveResult = moved.RelocatePaths(new[]
                 {
                     new KeyValuePair<string, string>(oldMove, newMove)
@@ -39,7 +42,13 @@ namespace SmokeTest
                     !moved.TryGetRotation(newMove, out var movedRotation) ||
                     movedRotation != ScreenRotation.Clockwise90 ||
                     !moved.TryGetTracks(newMove, out var movedAudioTrack, out var movedSubtitleTrack) ||
-                    movedAudioTrack != 2 || movedSubtitleTrack != -1)
+                    movedAudioTrack != 2 || movedSubtitleTrack != -1 ||
+                    !moved.TryGetRate(newMove, out var movedRate) ||
+                    Math.Abs(movedRate - 1.0f) > 0.0001f ||
+                    !moved.TryGetExternalSubtitle(newMove, out var movedExternal) ||
+                    !string.Equals(movedExternal, movedSubtitle, StringComparison.OrdinalIgnoreCase) ||
+                    moved.TryGetRate(oldMove, out _) ||
+                    moved.TryGetExternalSubtitle(oldMove, out _))
                 {
                     Log(42, "重新定位记忆：整条迁移没有保留全部播放进度 / 延迟 / 歌词偏移 / 旋转 / 轨道");
                     return false;
@@ -53,7 +62,11 @@ namespace SmokeTest
                     !reloaded.TryGetDelays(newMove, out var reloadedAudio, out var reloadedSubtitle) ||
                     reloadedAudio != 90 || reloadedSubtitle != 30 ||
                     !reloaded.TryGetTracks(newMove, out var reloadedAudioTrack, out var reloadedSubtitleTrack) ||
-                    reloadedAudioTrack != 2 || reloadedSubtitleTrack != -1)
+                    reloadedAudioTrack != 2 || reloadedSubtitleTrack != -1 ||
+                    !reloaded.TryGetRate(newMove, out var reloadedRate) ||
+                    Math.Abs(reloadedRate - 1.0f) > 0.0001f ||
+                    !reloaded.TryGetExternalSubtitle(newMove, out var reloadedExternal) ||
+                    !string.Equals(reloadedExternal, movedSubtitle, StringComparison.OrdinalIgnoreCase))
                 {
                     Log(42, "重新定位记忆：落盘重载后记录没有留在新路径，或旧路径仍在");
                     return false;
@@ -68,10 +81,16 @@ namespace SmokeTest
                 merged.RecordLyricsOffset(newMerge, 250);
                 merged.RecordRotation(newMerge, ScreenRotation.Clockwise90);
                 merged.RecordTracks(newMerge, 3, 4);
+                merged.RecordRate(newMerge, 1.25f);
+                var targetSubtitle = Path.Combine(root, "target-side.srt");
+                merged.RecordExternalSubtitle(newMerge, targetSubtitle);
                 Thread.Sleep(20);
                 merged.Record(oldMerge, TimeSpan.FromSeconds(80), TimeSpan.FromSeconds(120));
                 merged.RecordDelays(oldMerge, 0, 5);
                 merged.RecordTracks(oldMerge, null, -1);
+                merged.RecordRate(oldMerge, 1.0f);
+                var sourceSubtitle = Path.Combine(root, "source-side.srt");
+                merged.RecordExternalSubtitle(oldMerge, sourceSubtitle);
                 var mergeResult = merged.RelocatePaths(new[]
                 {
                     new KeyValuePair<string, string>(oldMerge, newMerge)
@@ -87,7 +106,11 @@ namespace SmokeTest
                     !merged.TryGetRotation(newMerge, out var mergedRotation) ||
                     mergedRotation != ScreenRotation.Clockwise90 ||
                     !merged.TryGetTracks(newMerge, out var mergedAudioTrack, out var mergedSubtitleTrack) ||
-                    mergedAudioTrack != null || mergedSubtitleTrack != -1)
+                    mergedAudioTrack != null || mergedSubtitleTrack != -1 ||
+                    !merged.TryGetRate(newMerge, out var mergedRate) ||
+                    Math.Abs(mergedRate - 1.0f) > 0.0001f ||
+                    !merged.TryGetExternalSubtitle(newMerge, out var mergedExternal) ||
+                    !string.Equals(mergedExternal, sourceSubtitle, StringComparison.OrdinalIgnoreCase))
                 {
                     Log(42, "重新定位记忆：目标已有记录时没有按“新播放态 + 源非默认组覆盖 / 目标其余组保留”合并");
                     return false;
@@ -99,6 +122,9 @@ namespace SmokeTest
                 var targetNewer = new PlaybackHistory();
                 targetNewer.Record(oldAdjust, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(120));
                 targetNewer.RecordDelays(oldAdjust, 7, 8);
+                targetNewer.RecordRate(newAdjust, 1.5f);
+                var keepSubtitle = Path.Combine(root, "keep-side.srt");
+                targetNewer.RecordExternalSubtitle(newAdjust, keepSubtitle);
                 Thread.Sleep(20);
                 targetNewer.Record(newAdjust, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(120));
                 var targetNewerResult = targetNewer.RelocatePaths(new[]
@@ -110,7 +136,11 @@ namespace SmokeTest
                     !targetNewer.TryGetResumePosition(newAdjust, out var newerPosition) ||
                     Math.Abs(newerPosition.TotalSeconds - 90) > 0.01 ||
                     !targetNewer.TryGetDelays(newAdjust, out var adjustedAudio, out var adjustedSubtitle) ||
-                    adjustedAudio != 7 || adjustedSubtitle != 8)
+                    adjustedAudio != 7 || adjustedSubtitle != 8 ||
+                    !targetNewer.TryGetRate(newAdjust, out var keptRate) ||
+                    Math.Abs(keptRate - 1.5f) > 0.0001f ||
+                    !targetNewer.TryGetExternalSubtitle(newAdjust, out var keptExternal) ||
+                    !string.Equals(keptExternal, keepSubtitle, StringComparison.OrdinalIgnoreCase))
                 {
                     Log(42, "重新定位记忆：目标播放态较新时没有保留目标进度，或源的调整组丢了");
                     return false;

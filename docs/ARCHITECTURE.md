@@ -9,18 +9,19 @@
 
 ## 1. 现状（数字是量出来的，不是估的）
 
-1.50.0 新增 `Ui/PlaybackQueueDialog.Reorder` / `.History` 两个产品 partial 文件，没有新增测试文件；
-仍是第 37 个运行步骤 / 第 42 项检查；详情见 §69。上一版新增的三个产品文件与三个测试分部见 §68。
+1.51.0 新增 `Core/PlaybackTrail` 一个产品文件与 `Program.PlaybackTrail` 一个测试文件；
+仍是第 37 个运行步骤 / 第 42 项检查；详情见 §70。1.50.0 的两个产品 partial 见 §69，
+1.49.0 的三个产品文件与三个测试分部见 §68。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 74,928 行 / **265 个文件** |
-| `Core/` | 27,817 行 / 122 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 75,644 行 / **266 个文件** |
+| `Core/` | 28,288 行 / 123 个文件 |
 | `Ui/` | 27,691 行 / 91 个文件 |
-| `MainForm*` 这一族 partial | 19,343 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 48,275 行 / 132 个文件 |
+| `MainForm*` 这一族 partial | 19,588 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 48,917 行 / 133 个文件 |
 
-> 数字最后一次量是在 **2026-12-24（1.50.0：下一首队列窗口二期与 Meting 来源标识）**。
+> 数字最后一次量是在 **2026-12-25（1.51.0：随机历史回退与按文件记速 / 外挂字幕）**。
 >
 > 1.49.0 那一版的记录（2026-12-22：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期）：
 > 新增三个产品文件与三个测试分部，详情见 §68。
@@ -2862,3 +2863,56 @@ ThumbnailQueue（专用线程）
   或安装器。`ui` 多出两个 partial 产品文件（`PlaybackQueueDialog.Reorder` / `.History`）。
   17 条有效变异全部按预期变红并还原；最终 release-check、docs-check 与数字回填到
   [1.50.0计划.md](1.50.0计划.md) 与 CHANGELOG。
+
+## 70. 随机历史回退与按文件记速 / 外挂字幕（1.51.0）
+
+### 70.1 会话内随机轨迹
+
+- `Core/PlaybackTrail` 是独立的纯逻辑类：按 `PlaylistItem` 对象身份记最多 100 个成功交给引擎的
+  条目，游标指向“现在”；`Record` 截掉游标后的旧支路再接新项（相邻同一项只截不重记），
+  回退只 `MoveBack` 不追加，`RetainOnly` 剪掉已不在列表 / 已报错的引用。当前项被剪掉时保留它
+  之前的幸存项、丢掉旧前向支路；当前项还在时按删除数修正游标并保留幸存的前向项。
+- `PlaybackCoordinator` 成功 `Open` 后才调用 `Record` / `MoveBack`；失败请求不记，重新加载当前
+  媒体 `SuppressTrail`。`PlayNext` 仍只走原 `ShuffleBag`（回退后新抽的歌不恢复旧支路）。
+  `PlayPrevious` 3 秒规则不变；随机模式先看轨迹，逐个跳过不在列表 / 有错 / 本地打不开的项，找不到
+  可用历史才退回列表上一项。`BackTarget` 只在真正打开它时提交游标；顺延打开的是另一项就按新支路记。
+- `_activeItem` 是最近真正打开的项（插播时可以不同于列表当前项）。列表 `Changed` 用存活对象集合
+  剪枝；`RegisterError` 去掉失败项；`Stop` 清空轨迹与活动项；随机开关变化（包括设置方案 / 直接改值）
+  由 `SyncShuffleTrail` 识别并重置，开启时只以当前活动项为种子。轨迹不进设置、快照与撤销。
+
+### 70.2 `history.json` 的两个可选字段
+
+- `PlaybackRecord.Rate`（`float?`）与 `ExternalSubtitlePath`（`string?`）都只在非空时写；
+  `Rate = 1.0` 是有效覆盖，`null` 才是跟随默认。倍速只接受有限且在引擎范围 `0.25…4.0` 的值，
+  坏值 / 越界按没记过读；不另立版本号或文件。
+- `RecordRate` / `TryGetRate` / `ClearRate` 与 `RecordExternalSubtitle` / `TryGetExternalSubtitle` /
+  `ClearExternalSubtitle` 只改现有记录（读不会建壳、不更新 `LastPlayedUtc`）。外挂路径必须是绝对、
+  本地、扩展名受支持的字幕路径；不检查存在性、不读内容，成功与否由主窗体在真实加载成功后决定。
+- `PerFileAdjustments` 把两条新记忆纳入现有即时落盘；`RecordTracks(..., clearExternalSubtitle)`
+  可在同一次保存里把内嵌选择与外挂清除写在一起。`PlaybackHistory.RelocatePaths` 的
+  `CloneRecord` / `MergeInto` 同步带两个字段；源非空才覆盖目标，目标原有值不因源为空被抹掉。
+  `Clear()`（清最近播放）保留它们，和现有按文件调整同一条约定。
+
+### 70.3 主窗体接线
+
+- `MainForm.PlaybackRate` 在 `PlaybackOpening`（`engine.Open` 之前）按目标路径取记录覆盖或全局默认，
+  直接写引擎、刷新菜单与只读标签，**不经过 `SetRate`**。只有用户显式调速才走 `SetRate`，同时更新
+  全局默认与当前可记文件的覆盖；`SaveSession` 不再用引擎当前速度反写默认，内核重建后按当前文件的
+  有效值铺回。菜单新增「忘记此文件的倍速」（无快捷键、非命令）：只清覆盖并回到默认；`Ctrl+0`
+  仍是在当前文件设 1.0×。`PerFileAdjustments.SaveEagerly` 保证调完马上落盘。
+- 外挂字幕在 `MainForm.Subtitle`：手动加载成功和自动恢复都调用同一路径，成功才写绝对路径。
+  `RestoreTracksForCurrentMedia` 先尝试记住的本地文件，成功后压过内嵌轨 id；不存在 / 加载失败
+  保留记录、继续内嵌回退，并留一条恢复说明（状态栏在 `Opened` 后补回，日志写一行）。
+  “加载前没有、加载后出现”的正轨道 id 才认作外挂轨道；点击它本身保留记忆，`V` 不写记忆，
+  改选内嵌或永久关闭则清掉外挂记忆。手动加载失败不覆盖旧路径，音频轨记忆独立。
+
+### 70.4 测试、边界与结果
+
+- 扩展现有第 6 / 8 / 13 / 22 / 42 项，不新增冒烟步骤：`PlaybackTrail` 纯规则 + 主窗体真实随机回退 /
+  再抽新歌截支路；`history.json` 字段往返 / `1.0` / 坏值 / 即时落盘 / 清最近保留 / 重新定位迁移与
+  合并；倍速覆盖和默认互不污染 / 忘记 / 退出不反写；真实视频外挂加载 / 重启自动恢复 / `V` 临时 /
+  缺失回退 / 改选内嵌清除。仍 **37 个运行步骤 / 42 项检查**，无新设置、命令、快捷键、依赖、安装器、
+  m3u 或会话快照字段；`history.json` 仅加上述可选字段。
+- 新增一个产品文件 `Core/PlaybackTrail.cs` 与一个测试文件 `Program.PlaybackTrail.cs`；Meting 的
+  `UserAgentVersion` 随产品从 1.50 升到 1.51，仍是同一组合法静态产品名 / 仓库地址。最终变异、测试与
+  文档回填到 [1.51.0计划.md](1.51.0计划.md) 与 CHANGELOG。

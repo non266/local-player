@@ -79,6 +79,15 @@ namespace 播放器.Core
         /// <summary>随机播放的"洗牌袋"：一轮之内每首恰好一次，一轮完了重洗。</summary>
         private readonly ShuffleBag _shuffleBag = new ShuffleBag();
 
+        /// <summary>本次运行随机播放真正走过的项；“上一个”靠它回退，不落盘。</summary>
+        private readonly PlaybackTrail _trail = new PlaybackTrail();
+
+        /// <summary>最近一次成功交给引擎的项；插播时它与列表当前项可以不同。</summary>
+        private PlaylistItem? _activeItem;
+
+        /// <summary>轨迹上次同步时的随机开关，用来识别通过设置载入 / 外部改值。</summary>
+        private bool _trailShuffle;
+
         private int _consecutiveErrors;
 
         /// <summary>排定的续播位置（还没等到"媒体播起来 + 总时长已知"）。</summary>
@@ -153,13 +162,22 @@ namespace 播放器.Core
         /// <summary>一次播放请求从哪个索引开始、要不要顺延、是不是重载。</summary>
         private sealed class PlayRun
         {
-            public PlayRun(int generation, int index, bool keepCurrent, bool allowFallback, bool suppressResume)
+            public PlayRun(
+                int generation,
+                int index,
+                bool keepCurrent,
+                bool allowFallback,
+                bool suppressResume,
+                bool suppressTrail,
+                PlaylistItem? backTarget)
             {
                 Generation = generation;
                 Index = index;
                 KeepCurrent = keepCurrent;
                 AllowFallback = allowFallback;
                 SuppressResume = suppressResume;
+                SuppressTrail = suppressTrail;
+                BackTarget = backTarget;
             }
 
             public int Generation { get; }
@@ -172,6 +190,12 @@ namespace 播放器.Core
 
             /// <summary>重载当前媒体：不要接上"上次播到哪"（否则看起来像没重载）。</summary>
             public bool SuppressResume { get; }
+
+            /// <summary>重载当前媒体不记一条新的导航轨迹。</summary>
+            public bool SuppressTrail { get; }
+
+            /// <summary>这次请求是回退到哪一项；只有真的打开它才提交游标。</summary>
+            public PlaylistItem? BackTarget { get; }
 
             /// <summary>这一轮有没有把条目标成"打不开"（标过就要刷列表）。</summary>
             public bool Marked { get; set; }
@@ -208,6 +232,8 @@ namespace 播放器.Core
             _queue = queue;
             _settings = settings;
             _resumeLookup = resumeLookup;
+            _trailShuffle = settings.Shuffle;
+            _playlist.Changed += OnPlaylistChangedForTrail;
         }
 
         /// <summary>
@@ -290,13 +316,20 @@ namespace 播放器.Core
         /// </para>
         /// </summary>
         public void PlayIndex(int index, bool keepCurrent = false, bool allowFallback = true) =>
-            StartPlayRequest(index, keepCurrent, allowFallback, suppressResume: false);
+            StartPlayRequest(index, keepCurrent, allowFallback, suppressResume: false,
+                suppressTrail: false, backTarget: null);
 
         /// <summary>
         /// 开始一轮"放这一项（打不开就顺延）"。网络位置不在这里查磁盘：
         /// 起一个后台探测、马上返回，等 <see cref="PumpPendingProbe"/> 收尾。
         /// </summary>
-        private void StartPlayRequest(int index, bool keepCurrent, bool allowFallback, bool suppressResume)
+        private void StartPlayRequest(
+            int index,
+            bool keepCurrent,
+            bool allowFallback,
+            bool suppressResume,
+            bool suppressTrail,
+            PlaylistItem? backTarget)
         {
             if (_playlist.Count == 0) return;
             if (index < 0 || index >= _playlist.Count) index = 0;
@@ -304,7 +337,8 @@ namespace 播放器.Core
             // 上一轮还在后台探测的路径作废：用户已经换了目标（或同一项又点了一次）。
             _pendingProbe = null;
 
-            var run = new PlayRun(++_playGeneration, index, keepCurrent, allowFallback, suppressResume);
+            var run = new PlayRun(++_playGeneration, index, keepCurrent, allowFallback,
+                suppressResume, suppressTrail, backTarget);
 
             PlayFrom(run, 0);
         }
@@ -355,6 +389,7 @@ namespace 播放器.Core
                 if (!MediaFormats.IsOpenable(item.FilePath))
                 {
                     MarkMissing(run, item);
+                    ForgetUnopenableTarget(run, item);
 
                     if (!run.AllowFallback) break;
 
@@ -398,6 +433,18 @@ namespace 播放器.Core
 
                 _engine.Open(item.FilePath);
 
+                // 随机轨迹只记已经成功交给引擎的那一项，失败候选 / 顺延前尝试不算。
+                SyncShuffleTrail();
+                _activeItem = item;
+
+                if (_settings.Shuffle && !run.SuppressTrail)
+                {
+                    if (run.BackTarget != null && ReferenceEquals(run.BackTarget, item))
+                        _trail.MoveBack();
+                    else
+                        _trail.Record(item);
+                }
+
                 Opened?.Invoke(this, new PlaybackOpenedEventArgs(item.FilePath, candidate, item.DisplayName));
 
                 if (run.Marked || wasMarked) ListInvalidated?.Invoke(this, EventArgs.Empty);
@@ -408,6 +455,7 @@ namespace 播放器.Core
             {
                 item.HasError = true;
                 item.ErrorMessage = ex.Message;
+                _trail.Remove(item);
 
                 run.Marked = true;
                 run.LastError = ex.Message;
@@ -662,6 +710,7 @@ namespace 播放器.Core
             if (!exists)
             {
                 MarkMissing(pending.Run, probed);
+                ForgetUnopenableTarget(pending.Run, probed);
 
                 if (pending.Run.AllowFallback) PlayFrom(pending.Run, pending.Offset + 1);
                 else Finish(pending.Run);
@@ -704,12 +753,55 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 随机开关变了（界面、设置方案或直接改设置）就重置会话轨迹。开启时只把真正在播的
+        /// 当前项当种子，不把关闭前的旧历史接回来。导航前与成功打开时都会调用，所有入口共用。
+        /// </summary>
+        public void SyncShuffleTrail()
+        {
+            var shuffle = _settings.Shuffle;
+            if (shuffle == _trailShuffle) return;
+
+            _trailShuffle = shuffle;
+            _trail.Reset(shuffle ? _activeItem : null);
+        }
+
+        private void OnPlaylistChangedForTrail(object? sender, EventArgs e)
+        {
+            if (_trail.Count == 0) return;
+
+            var alive = new HashSet<PlaylistItem>(_playlist.Items);
+            _trail.RetainOnly(alive.Contains);
+        }
+
+        private int IndexOfTrailItem(PlaylistItem item)
+        {
+            for (var i = 0; i < _playlist.Items.Count; i++)
+            {
+                if (ReferenceEquals(_playlist.Items[i], item)) return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// 回退目标在真正播起来之前就不行了：从轨迹删掉它，下一格就是更早的实际历史。
+        /// 这不等于把已出队的项目复活，也不动队列。
+        /// </summary>
+        private void ForgetUnopenableTarget(PlayRun run, PlaylistItem item)
+        {
+            if (run.BackTarget != null && ReferenceEquals(run.BackTarget, item))
+                _trail.Remove(item);
+        }
+
+        /// <summary>
         /// 下一个。<paramref name="userInitiated"/> 为 true（用户主动按的）时，
         /// 列表末尾会回到第一项；自然播完则看循环模式。
         /// </summary>
         public bool PlayNext(bool userInitiated)
         {
             if (_playlist.Count == 0) return false;
+
+            SyncShuffleTrail();
 
             if (_settings.Shuffle && _playlist.Count > 1)
             {
@@ -743,10 +835,35 @@ namespace 播放器.Core
         {
             if (_playlist.Count == 0) return;
 
+            SyncShuffleTrail();
+
             if (_engine.HasMedia && _engine.Time > 3000)
             {
                 _engine.SeekTo(0);
                 return;
+            }
+
+            if (_settings.Shuffle)
+            {
+                while (_trail.TryPeekPrevious(out var remembered) && remembered != null)
+                {
+                    var rememberedIndex = IndexOfTrailItem(remembered);
+                    var canTry = rememberedIndex >= 0 && !remembered.HasError &&
+                                 (MediaFormats.IsNetworkPath(remembered.FilePath) ||
+                                  MediaFormats.IsOpenable(remembered.FilePath));
+
+                    if (canTry)
+                    {
+                        StartPlayRequest(rememberedIndex, keepCurrent: false, allowFallback: true,
+                            suppressResume: false, suppressTrail: false, backTarget: remembered);
+                        return;
+                    }
+
+                    // 已不在列表 / 已标错 / 本地文件不在：丢掉这条，继续往前找同一份轨迹。
+                    _trail.Remove(remembered);
+                }
+
+                // 没有可用的真实历史（刚开启随机、只剩一项、轨迹被剪空）才回退旧的列表上一项。
             }
 
             var previous = _playlist.CurrentIndex - 1;
@@ -769,6 +886,8 @@ namespace 播放器.Core
             _engine.Stop();
             _pendingResume = null;
             _consecutiveErrors = 0;
+            _activeItem = null;
+            _trail.Reset();
 
             Stopped?.Invoke(this, EventArgs.Empty);
         }
@@ -791,7 +910,13 @@ namespace 播放器.Core
         }
 
         /// <summary>引擎报错：界面标记那一项之后把计数交给这里（连续失败上限由 <see cref="ShouldAutoSkipAfterError"/> 判）。</summary>
-        public void RegisterError() => _consecutiveErrors++;
+        public void RegisterError()
+        {
+            _consecutiveErrors++;
+
+            // 坏掉的那一项以后也不该成为“上一个”的目标；前向支路若在它之后一起清掉。
+            if (_activeItem != null) _trail.Remove(_activeItem);
+        }
 
         /// <summary>真正播起来时清零（一次成功之后，之前那串失败就不算"连续"）。</summary>
         public void ResetErrorCount() => _consecutiveErrors = 0;
@@ -810,7 +935,7 @@ namespace 播放器.Core
             if (!_engine.HasMedia || _playlist.CurrentIndex < 0) return false;
 
             StartPlayRequest(_playlist.CurrentIndex, keepCurrent: false, allowFallback: true,
-                suppressResume: true);
+                suppressResume: true, suppressTrail: true, backTarget: null);
             _pendingResume = null;
             return true;
         }

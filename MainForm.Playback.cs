@@ -40,11 +40,13 @@ namespace 播放器
 
             // 记录当前文件：音画/字幕延迟与画面旋转要按文件记
             _track.SetPath(e.Path);
+            BeginSubtitleRestoreNoticeWindow();
             PrepareTrackRestore(e.Path);
 
             // 画面旋转是内核级选项（libvlc 3 的 transform 只能在实例级设）：
             // 必须在创建媒体之前摆好，开播时那个内核不一致就换内核（换片自动恢复）。
             _engine.Rotation = Adjustments.Get(e.Path).Rotation;
+            ApplyRateForOpening(e.Path);
 
             // 网络流只记 scheme://host/…，口令 / 一次性参数不进日志（1.21.0）。
             AppLog.Info($"打开媒体：{MediaFormats.DescribeForLog(e.Path)}");
@@ -64,6 +66,7 @@ namespace 播放器
 
             // 标签、歌词、封面、媒体信息都在这里刷新
             LoadTrackMetadata(e.Path);
+            FinishSubtitleRestoreNoticeWindow();
         }
 
         /// <summary>停下来了：清除上一首留下的侧栏 / 标题 / 系统媒体控件。</summary>

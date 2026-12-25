@@ -147,6 +147,7 @@ namespace 播放器
             if (_suspendUiEvents) return;
 
             _settings.Shuffle = menuShuffle.Checked;
+            _playback.SyncShuffleTrail();
             SetStatus(menuShuffle.Checked ? "已开启随机播放" : "已关闭随机播放");
         }
     }

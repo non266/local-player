@@ -100,7 +100,8 @@ namespace 播放器
             AppLog.Info("换内核（界面）：铺回音量 / 静音 / 速率 / 均衡器");
             _engine.Volume = _settings.Volume;
             _engine.Muted = _settings.Muted;
-            _engine.Rate = _settings.Rate <= 0 ? 1.0f : _settings.Rate;
+            // 内核重建会丢掉播放器上的倍速；按当前文件的有效值铺回，不能拿全局默认盖掉覆盖。
+            _engine.Rate = EffectiveRateForPath(_track.Path);
             ApplyEqualizer();
 
             UpdateVolumeLabel();

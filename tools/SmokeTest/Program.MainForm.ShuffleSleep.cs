@@ -15,6 +15,8 @@ namespace SmokeTest
         /// </summary>
         private static bool CheckShuffleBag()
         {
+            if (!CheckPlaybackTrailRules()) return false;
+
             // ---- ① 纯逻辑：固定种子，结果完全确定 ----
             // 按真实用法模拟：当前在播 0，然后一路"取下一个、它就是新的当前"。
             var bag = new ShuffleBag(new Random(20261016));
@@ -111,10 +113,11 @@ namespace SmokeTest
                 var play = FindTopMenuItem(form, "播放");
                 var shuffleItem = play == null ? null : FindMenuItem(play.DropDownItems, "随机播放");
                 var nextItem = play == null ? null : FindMenuItem(play.DropDownItems, "下一个");
+                var previousItem = play == null ? null : FindMenuItem(play.DropDownItems, "上一个");
 
-                if (shuffleItem == null || nextItem == null)
+                if (shuffleItem == null || nextItem == null || previousItem == null)
                 {
-                    Log(6, "洗牌袋：找不到「播放 → 随机播放 / 下一个」");
+                    Log(6, "洗牌袋：找不到「播放 → 随机播放 / 下一个 / 上一个」");
                     return false;
                 }
 
@@ -171,10 +174,59 @@ namespace SmokeTest
                     return false;
                 }
 
+                // 1.51.0：随机模式短按上一个沿真实轨迹回退，而不是回列表里的上一项。
+                var firstPlayed = wavs[0];
+
+                bool StepPreviousTo(string expected, string where)
+                {
+                    engine.SeekTo(0);
+                    PumpMessages(120);
+                    previousItem.PerformClick();
+
+                    if (PumpUntil(() => engine.CurrentPath != null &&
+                                        string.Equals(engine.CurrentPath, expected, StringComparison.OrdinalIgnoreCase), 15000))
+                        return true;
+
+                    Log(6, $"随机上一首：{where}没有回到实际听过的「{Path.GetFileName(expected)}」"
+                            + $"（现在 {Path.GetFileName(engine.CurrentPath ?? string.Empty)}）");
+                    return false;
+                }
+
+                if (!StepPreviousTo(previousPath, "第 1 次回退")) return false;
+                if (!StepPreviousTo(visited[2], "第 2 次回退")) return false;
+
+                // 回退后按下一个是新的随机结果；它接在当前位置之后，旧前向支路被截断。
+                var beforeBranch = engine.CurrentPath;
+                var branched = false;
+
+                // 洗牌袋不知道用户刚才回退过，可能又抽回当前这首；多抽一次不代表回退失败。
+                for (var attempt = 0; attempt < 5 && !branched; attempt++)
+                {
+                    nextItem.PerformClick();
+                    branched = PumpUntil(() => engine.CurrentPath != null &&
+                                               engine.CurrentPath != beforeBranch, 3000);
+                }
+
+                if (!branched)
+                {
+                    Log(6, "随机上一首：回退后按下一个没有切歌");
+                    return false;
+                }
+
+                var branchedTo = engine.CurrentPath!;
+
+                if (!StepPreviousTo(beforeBranch!, "回退后新开一项再回退"))
+                {
+                    Log(6, $"随机上一首：返回到新支路的起点 {Path.GetFileName(branchedTo)} 后，上一项不是之前的位置");
+                    return false;
+                }
+
                 Log(6, "随机播放正常：洗牌袋一轮之内每首恰好一次、换一轮不会立刻重复上一首，"
                         + "菜单能开关（原来点不动，是个真 bug），"
                         + "连按 4 次「下一个」拿到 4 首互不相同的（"
-                        + string.Join(" / ", visited.Select(Path.GetFileName)) + "）");
+                        + string.Join(" / ", visited.Select(Path.GetFileName)) + "），"
+                        + "随机上一首沿实际轨迹回退且回退后再播会截掉旧支路"
+                        + $"（起点 {Path.GetFileName(firstPlayed)}、分支 {Path.GetFileName(branchedTo)}）");
                 return true;
             }
             finally

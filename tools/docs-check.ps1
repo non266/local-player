@@ -539,6 +539,20 @@ Assert-Absent "docs\介绍.md" $intro "只做上移 / 下移 / 移除所选 / �
 Assert-Absent "docs\参考手册.md" $reference "窗口只做单条选择、不拖拽、不批量、不撤销" "1.50.0 起队列窗口不再只有单条选择"
 Assert-Absent "docs\参考手册.md" $reference "窗口不写设置、不保存几何；外部改动按路径重选，路径消失就清选择。" "1.50.0 起队列窗口多了窗口内撤销与外部清历史"
 
+# 1.51.0：随机“上一首”沿真实轨迹回退；倍速与外挂字幕按文件记。
+Assert-Contains "README.md" $readme "随机“上一首”与按文件记忆（1.51.0）" "README 要写 1.51.0 的随机回退与按文件记忆"
+Assert-Contains "README.md" $readme "local-player/1.51" "README 要写 1.51.0 的 Meting User-Agent 版本"
+Assert-Contains "docs\介绍.md" $intro "按文件记住倍速与外挂字幕（1.51.0）" "介绍要写 1.51.0 的按文件记忆"
+Assert-Contains "docs\介绍.md" $intro "随机“上一首”（1.51.0）" "介绍要写 1.51.0 的随机上一首"
+Assert-Contains "docs\参考手册.md" $reference "随机“上一首”与按文件记速 / 字幕（1.51.0）" "参考手册要写 1.51.0 的随机历史与两类记忆"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "随机历史回退与按文件记速 / 外挂字幕（1.51.0）" "ARCHITECTURE 要写 1.51.0"
+Assert-Contains "docs\维护手册.md" $manual "B72" "维护手册要补 B72"
+Assert-Contains "docs\维护手册.md" $manual "B73" "维护手册要补 B73"
+Assert-Contains "CHANGELOG.md" $changelog "1.51.0" "CHANGELOG 要写 1.51.0"
+Assert-Contains "CHANGELOG.md" $changelog "随机上一首沿真实轨迹回退" "CHANGELOG 要写 1.51.0 的随机回退"
+Assert-Absent "docs\参考手册.md" $reference "但**`上一个` 仍回列表里的上一项**" "1.51.0 起随机上一个不再固定回列表上一项"
+Assert-Absent "docs\参考手册.md" $reference '外挂字幕文件本身不记（它没有' "1.51.0 起外挂字幕按路径记"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

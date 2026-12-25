@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -29,8 +30,29 @@ namespace 播放器
         /// <summary>上一次开着的字幕轨 id（V 关掉之后再按一次要回到它）。</summary>
         private int? _lastSubtitleTrackId;
 
+        /// <summary>这次由“记住的外挂字幕”加载并经引擎报回来的轨道 id；用来辨认用户点的就是它。</summary>
+        private int? _externalSubtitleTrackId;
+
+        internal int? ExternalSubtitleTrackForTest => _externalSubtitleTrackId;
+
+        /// <summary>加载外挂前后的内嵌字幕 id 集合：新出现且 id 为正的那条才是外挂轨道。</summary>
+        private HashSet<int>? _subtitleIdsBeforeExternal;
+
+        private string? _externalSubtitleLoadingForPath;
+
+        /// <summary>轨道恢复在 Opened 之前跑时，说明会先被“正在播放”盖住；留到之后再说一次。</summary>
+        private string? _pendingSubtitleRestoreNotice;
+
+        private bool _subtitleRestoreNoticeReady;
+
         /// <summary>换到这一首时挂起"恢复上次选的音轨 / 字幕轨"（由 <see cref="RestoreTracksForCurrentMedia"/> 消费）。</summary>
-        private void PrepareTrackRestore(string? path) => _trackRestorePath = path;
+        private void PrepareTrackRestore(string? path)
+        {
+            _trackRestorePath = path;
+            _externalSubtitleTrackId = null;
+            _subtitleIdsBeforeExternal = null;
+            _externalSubtitleLoadingForPath = null;
+        }
 
         private void OpenSubtitleDialog()
         {
@@ -49,10 +71,8 @@ namespace 播放器
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
-                if (_engine.AddSubtitleFile(dialog.FileName))
+                if (LoadExternalSubtitle(dialog.FileName))
                 {
-                    // 用户刚手动加了外挂字幕：别让"上次记住的嵌入式字幕轨"把它盖回去
-                    _trackRestorePath = null;
                     SetStatus("已加载字幕：" + Path.GetFileName(dialog.FileName));
                 }
                 else
@@ -61,6 +81,47 @@ namespace 播放器
                 }
             }
         }
+
+        /// <summary>用户明确加载本地外挂字幕，成功之后才记路径；失败不覆盖原有记忆。</summary>
+        private bool LoadExternalSubtitle(string path)
+        {
+            var before = new HashSet<int>(_engine.GetSubtitleTracks()
+                .Where(track => track.Id >= 0).Select(track => track.Id));
+
+            if (!_engine.AddSubtitleFile(path)) return false;
+
+            // 用户刚手动加了外挂字幕：别让"上次记住的嵌入式字幕轨"把它盖回去。
+            _trackRestorePath = null;
+            _subtitleIdsBeforeExternal = before;
+            _externalSubtitleLoadingForPath = _track.Path;
+            ObserveRememberedExternalTrack();
+            Adjustments.RecordExternalSubtitle(_track.Path, path);
+            return true;
+        }
+
+        /// <summary>
+        /// 外挂加载成功后轨道清单可能晚一拍才出现。只把“加载前没有、加载后出现”的正 id
+        /// 认成外挂轨道，避免把仍在自动启用的内嵌轨当成用户点的外挂。
+        /// </summary>
+        private void ObserveRememberedExternalTrack()
+        {
+            if (_externalSubtitleTrackId.HasValue) return;
+            if (_subtitleIdsBeforeExternal == null || _externalSubtitleLoadingForPath == null) return;
+            if (!string.Equals(_track.Path, _externalSubtitleLoadingForPath, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            foreach (var track in _engine.GetSubtitleTracks())
+            {
+                if (track.Id >= 0 && !_subtitleIdsBeforeExternal.Contains(track.Id))
+                {
+                    _externalSubtitleTrackId = track.Id;
+                    return;
+                }
+            }
+        }
+
+        /// <summary>冒烟用：走与「加载字幕文件…」相同的成功路径，不弹模态文件框。</summary>
+        internal bool LoadExternalSubtitleForTest(string path) => LoadExternalSubtitle(path);
 
         /// <summary>
         /// V /「字幕 → 关闭字幕」：开着就关，关着就打开上一次那条（1.8.0 修：关了之后打不开）。
@@ -168,8 +229,22 @@ namespace 播放器
 
             // libvlc 的音轨清单里有一条 «Disable»（id = -1）：那不算"记住一条音轨"
             var audio = chosenAudio is int id && id < 0 ? null : chosenAudio ?? saved.AudioTrackId;
+            var subtitle = chosenSubtitle ?? saved.SubtitleTrackId;
+            var clearExternal = false;
 
-            Adjustments.RecordTracks(path, audio, chosenSubtitle ?? saved.SubtitleTrackId);
+            if (chosenSubtitle.HasValue && !string.IsNullOrWhiteSpace(saved.ExternalSubtitlePath))
+            {
+                // 点的正是这次加载的外挂轨道：保留外挂路径与原来可回退的内嵌 id。
+                var isRememberedExternal =
+                    _externalSubtitleTrackId.HasValue && chosenSubtitle.Value == _externalSubtitleTrackId.Value;
+
+                if (isRememberedExternal)
+                    subtitle = saved.SubtitleTrackId;
+                else
+                    clearExternal = true;
+            }
+
+            Adjustments.RecordTracks(path, audio, subtitle, clearExternal);
         }
 
         /// <summary>
@@ -190,7 +265,8 @@ namespace 播放器
 
             var saved = Adjustments.Get(path);
 
-            if (saved.AudioTrackId == null && saved.SubtitleTrackId == null)
+            if (saved.AudioTrackId == null && saved.SubtitleTrackId == null &&
+                string.IsNullOrWhiteSpace(saved.ExternalSubtitlePath))
             {
                 _trackRestorePath = null;
                 return;
@@ -204,6 +280,7 @@ namespace 播放器
             var audioDone = saved.AudioTrackId == null;
             var subtitleDone = saved.SubtitleTrackId == null;
             var applied = false;
+            var externalLoaded = false;
 
             _restoringTracks = true;
 
@@ -228,6 +305,58 @@ namespace 播放器
                         // 这个文件里没有那条轨道（可能换过压制版本）：恢复不了，别无限重试
                         audioDone = true;
                         AppLog.Info($"音轨记忆：{path} 里已经没有上次选的音轨 {id}，保持默认");
+                    }
+                }
+
+                // 外挂路径优先于内嵌字幕轨 id；加载失败才继续走原来的内嵌回退。
+                if (!subtitleDone && !string.IsNullOrWhiteSpace(saved.ExternalSubtitlePath))
+                {
+                    var externalPath = saved.ExternalSubtitlePath!;
+                    bool local;
+
+                    try
+                    {
+                        local = Path.IsPathRooted(externalPath) &&
+                                !MediaFormats.IsNetworkPath(externalPath) &&
+                                MediaFormats.IsSubtitleFile(externalPath);
+                    }
+                    catch (Exception)
+                    {
+                        local = false;
+                    }
+
+                    if (!local)
+                    {
+                        NoteSubtitleRestoreIssue("上次记住的外挂字幕路径已不可用，改用内嵌字幕记忆");
+                        AppLog.Info($"外挂字幕记忆：{path} 的路径不可用，已忽略");
+                    }
+                    else if (!File.Exists(externalPath))
+                    {
+                        NoteSubtitleRestoreIssue("上次记住的外挂字幕已不存在，改用内嵌字幕记忆：" +
+                                                 Path.GetFileName(externalPath));
+                        AppLog.Info($"外挂字幕记忆：{path} 记住的外挂字幕不在磁盘上，暂时回退");
+                    }
+                    else
+                    {
+                        var before = new HashSet<int>(subtitleTracks
+                            .Where(track => track.Id >= 0).Select(track => track.Id));
+
+                        if (_engine.AddSubtitleFile(externalPath))
+                        {
+                            externalLoaded = true;
+                            subtitleDone = true;
+                            applied = true;
+                            _subtitleIdsBeforeExternal = before;
+                            _externalSubtitleLoadingForPath = path;
+                            ObserveRememberedExternalTrack();
+                            AppLog.Info($"已恢复上次加载的外挂字幕：{path}");
+                        }
+                        else
+                        {
+                            NoteSubtitleRestoreIssue("上次记住的外挂字幕加载失败，改用内嵌字幕记忆：" +
+                                                     Path.GetFileName(externalPath));
+                            AppLog.Info($"外挂字幕记忆：{path} 记住的外挂字幕加载失败，暂时回退");
+                        }
                     }
                 }
 
@@ -267,13 +396,42 @@ namespace 播放器
                 _restoringTracks = false;
             }
 
-            if (applied) AppLog.Info($"已恢复上次选的音轨 / 字幕轨：{path}");
+            if (applied && !externalLoaded) AppLog.Info($"已恢复上次选的音轨 / 字幕轨：{path}");
 
             if (audioDone && subtitleDone) _trackRestorePath = null;
         }
 
+        private void NoteSubtitleRestoreIssue(string message)
+        {
+            _pendingSubtitleRestoreNotice = message;
+
+            if (_subtitleRestoreNoticeReady)
+            {
+                SetStatus(message);
+                _pendingSubtitleRestoreNotice = null;
+            }
+        }
+
+        private void BeginSubtitleRestoreNoticeWindow()
+        {
+            _pendingSubtitleRestoreNotice = null;
+            _subtitleRestoreNoticeReady = false;
+        }
+
+        private void FinishSubtitleRestoreNoticeWindow()
+        {
+            _subtitleRestoreNoticeReady = true;
+
+            if (_pendingSubtitleRestoreNotice == null) return;
+
+            SetStatus(_pendingSubtitleRestoreNotice);
+            _pendingSubtitleRestoreNotice = null;
+        }
+
         private void RebuildTrackMenus()
         {
+            ObserveRememberedExternalTrack();
+
             // 恢复轨道会改引擎状态、并可能触发一次 TracksChanged：那一次让外层继续把菜单建完，
             // 这样菜单里的勾选状态才是"恢复之后"的。
             if (_restoringTracks) return;

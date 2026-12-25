@@ -150,6 +150,12 @@ namespace 播放器.Core
                 target.AudioTrackId = source.AudioTrackId;
                 target.SubtitleTrackId = source.SubtitleTrackId;
             }
+
+            if (source.Rate.HasValue)
+                target.Rate = source.Rate;
+
+            if (!string.IsNullOrWhiteSpace(source.ExternalSubtitlePath))
+                target.ExternalSubtitlePath = source.ExternalSubtitlePath;
         }
 
         private static PlaybackRecord CloneRecord(PlaybackRecord record) => new PlaybackRecord
@@ -163,7 +169,9 @@ namespace 播放器.Core
             LyricsOffsetMilliseconds = record.LyricsOffsetMilliseconds,
             Rotation = record.Rotation,
             AudioTrackId = record.AudioTrackId,
-            SubtitleTrackId = record.SubtitleTrackId
+            SubtitleTrackId = record.SubtitleTrackId,
+            Rate = record.Rate,
+            ExternalSubtitlePath = record.ExternalSubtitlePath
         };
     }
 }

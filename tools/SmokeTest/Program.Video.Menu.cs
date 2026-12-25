@@ -157,6 +157,192 @@ namespace SmokeTest
                 form.Close();
                 PumpMessages(300);
             }
+
+            // ---- 1.51.0：外挂字幕按文件记住，外挂优先；V 临时，改选内嵌才清 ----
+            var sidecar = Path.Combine(AppContext.BaseDirectory, "smoke-remembered-side.srt");
+            File.WriteAllText(sidecar, "1\n00:00:00,000 --> 00:00:03,000\n외부 자막\n");
+
+            try
+            {
+                int embeddedCount;
+                int? externalId;
+
+                using (var form = new 播放器.MainForm(new[] { clip }))
+                {
+                    form.Show();
+
+                    if (!PumpUntil(() => form.Engine.HasMedia && form.Engine.GetSubtitleTracks().Count >= 2, 20000))
+                    {
+                        Log(13, "外挂字幕记忆：第一段没等到内嵌字幕轨");
+                        return false;
+                    }
+
+                    embeddedCount = form.Engine.GetSubtitleTracks().Count;
+
+                    if (!form.LoadExternalSubtitleForTest(sidecar))
+                    {
+                        Log(13, "外挂字幕记忆：真实视频加载本地外挂字幕失败");
+                        return false;
+                    }
+
+                    if (!PumpUntil(() => form.Engine.GetSubtitleTracks().Count > embeddedCount, 8000) ||
+                        !form.History.TryGetExternalSubtitle(clip, out var remembered) ||
+                        !string.Equals(remembered, Path.GetFullPath(sidecar), StringComparison.OrdinalIgnoreCase))
+                    {
+                        Log(13, "外挂字幕记忆：加载成功却没有记下完整路径"
+                                + $"（轨道 {form.Engine.GetSubtitleTracks().Count}/{embeddedCount}，"
+                                + $"记住 {(form.History.TryGetExternalSubtitle(clip, out var diagnostic) ? diagnostic : "null")}）");
+                        return false;
+                    }
+
+                    if (!PumpUntil(() =>
+                        {
+                            var id = form.ExternalSubtitleTrackForTest;
+                            return id.HasValue && form.Engine.CurrentSubtitleTrack == id.Value;
+                        }, 8000))
+                    {
+                        Log(13, "外挂字幕记忆：加载成功后外挂轨道没有成为当前字幕，或没认出它的 id"
+                                + $"（记录 {form.ExternalSubtitleTrackForTest?.ToString() ?? "null"}，"
+                                + $"当前 {form.Engine.CurrentSubtitleTrack}）");
+                        return false;
+                    }
+
+                    externalId = form.ExternalSubtitleTrackForTest;
+
+                    // V 是临时开关：关了再开不能把刚记住的路径删掉。
+                    form.ToggleSubtitles();
+                    PumpMessages(250);
+                    form.ToggleSubtitles();
+                    PumpMessages(250);
+
+                    if (form.Engine.CurrentSubtitleTrack != externalId.Value ||
+                        !form.History.TryGetExternalSubtitle(clip, out _))
+                    {
+                        Log(13, "外挂字幕记忆：按 V 临时开关改动或清掉了外挂记忆");
+                        return false;
+                    }
+
+                    form.Close();
+                    PumpMessages(300);
+                }
+
+                // 外挂文件暂时不在：不清记忆，退回内嵌 -1（前一段特意关字幕），并说明原因。
+                File.Delete(sidecar);
+
+                using (var missing = new 播放器.MainForm(new[] { clip }))
+                {
+                    missing.Show();
+
+                    if (!PumpUntil(() => missing.Engine.HasMedia && missing.Engine.CurrentSubtitleTrack == -1, 20000))
+                    {
+                        Log(13, "外挂字幕记忆：记住的外挂文件不在时没有回退内嵌的“关闭字幕”");
+                        return false;
+                    }
+
+                    PumpMessages(500);
+
+                    var log = (AppLog.FilePath == null || !File.Exists(AppLog.FilePath))
+                        ? string.Empty
+                        : File.ReadAllText(AppLog.FilePath);
+
+                    if (!missing.History.TryGetExternalSubtitle(clip, out _) ||
+                        !log.Contains("记住的外挂字幕不在磁盘上", StringComparison.Ordinal))
+                    {
+                        Log(13, "外挂字幕记忆：文件暂时不在就删掉了记忆，或日志里没有说明已回退");
+                        return false;
+                    }
+
+                    missing.Close();
+                    PumpMessages(300);
+                }
+
+                File.WriteAllText(sidecar, "1\n00:00:00,000 --> 00:00:03,000\n외부 자막\n");
+
+                using (var restored = new 播放器.MainForm(new[] { clip }))
+                {
+                    restored.Show();
+
+                    if (!PumpUntil(() => restored.Engine.HasMedia &&
+                                         restored.Engine.GetSubtitleTracks().Count > embeddedCount, 20000))
+                    {
+                        Log(13, "外挂字幕记忆：文件回来之后没有再自动加载上次的外挂字幕");
+                        return false;
+                    }
+
+                    PumpMessages(500);
+                    var chosenExternal = restored.ExternalSubtitleTrackForTest;
+
+                    if (!chosenExternal.HasValue ||
+                        restored.Engine.CurrentSubtitleTrack != chosenExternal.Value)
+                    {
+                        Log(13, "外挂字幕记忆：重新加载后当前启用的不是记住的外挂轨道（可能被内嵌 -1 压回）");
+                        return false;
+                    }
+
+                    var root = FindTopMenuItem(restored, "字幕");
+                    var tracks = root == null ? null : FindMenuItem(root.DropDownItems, "字幕轨道");
+                    var embedded = tracks?.DropDownItems.OfType<ToolStripMenuItem>()
+                        .FirstOrDefault(item => item.Tag is int id && id != chosenExternal.Value);
+
+                    if (embedded == null)
+                    {
+                        Log(13, "外挂字幕记忆：菜单里找不到可切换的内嵌字幕轨");
+                        return false;
+                    }
+
+                    var embeddedId = (int)embedded.Tag!;
+                    embedded.PerformClick();
+
+                    var cleared = PumpUntil(() => restored.Engine.CurrentSubtitleTrack == embeddedId &&
+                                                  !restored.History.TryGetExternalSubtitle(clip, out _), 8000);
+                    restored.History.TryGetTracks(clip, out _, out var chosenEmbedded);
+
+                    if (!cleared || chosenEmbedded != embeddedId)
+                    {
+                        Log(13, "外挂字幕记忆：明确改选内嵌字幕后没有清掉外挂记忆，或没记下内嵌 id");
+                        return false;
+                    }
+
+                    restored.Close();
+                    PumpMessages(300);
+                }
+
+                using (var afterChoice = new 播放器.MainForm(new[] { clip }))
+                {
+                    afterChoice.Show();
+
+                    if (!PumpUntil(() => afterChoice.Engine.HasMedia, 20000))
+                    {
+                        Log(13, "外挂字幕记忆：改选内嵌后重启没有播起来");
+                        return false;
+                    }
+
+                    PumpMessages(1200);
+
+                    if (afterChoice.Engine.GetSubtitleTracks().Count > embeddedCount ||
+                        !afterChoice.History.TryGetTracks(clip, out _, out var savedSubtitle) ||
+                        savedSubtitle == null || savedSubtitle.Value < 0)
+                    {
+                        Log(13, "外挂字幕记忆：改选内嵌之后外挂又回来了，或内嵌记忆丢了");
+                        return false;
+                    }
+
+                    // 把这段留下的记忆收回“关闭字幕”，与测试前口径一致，不影响后面的视频检查。
+                    afterChoice.History.ClearExternalSubtitle(clip);
+                    afterChoice.History.RecordTracks(clip, null, -1);
+                    afterChoice.History.Save();
+                    afterChoice.Close();
+                    PumpMessages(300);
+                }
+
+                Log(13, "外挂字幕记忆正常：成功加载才记绝对路径、重开自动恢复且压过内嵌关闭、V 不改记忆、"
+                        + "文件暂时不在只回退不删记录、改选内嵌后清掉外挂记忆");
+            }
+            finally
+            {
+                TryDelete(sidecar);
+            }
+
             return true;
         }
     }

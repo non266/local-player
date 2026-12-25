@@ -582,7 +582,6 @@ namespace 播放器
         {
             _settings.Volume = trackVolume.Value;
             _settings.Muted = _engine.Muted;
-            _settings.Rate = _engine.Rate;
             _settings.AlwaysOnTop = TopMost;
             _settings.AspectRatio = _engine.AspectRatio ?? string.Empty;
 

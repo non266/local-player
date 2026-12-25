@@ -200,6 +200,81 @@ namespace SmokeTest
                 return false;
             }
 
+            // 1.51.0：倍速用可空值区分“跟随默认”与明确设成 1.0；外挂字幕只记本地完整路径。
+            const string ratePath = @"C:\media\album\adjust-rate.mp4";
+            var subtitlePath = Path.Combine(AppContext.BaseDirectory, "adjust-external.srt");
+            adjustments.RecordRate(ratePath, 1.0f);
+
+            if (adjustments.Get(ratePath).Rate is not float normalRate ||
+                Math.Abs(normalRate - 1.0f) > 0.0001f)
+            {
+                Log(8, "按文件调整：明确设成 1.0 的倍速没有被记成有效覆盖");
+                return false;
+            }
+
+            store.RecordRate(ratePath, float.NaN);
+            store.RecordRate(ratePath, 9.0f);
+
+            if (adjustments.Get(ratePath).Rate is not float keptRate ||
+                Math.Abs(keptRate - 1.0f) > 0.0001f)
+            {
+                Log(8, "按文件调整：坏倍速 / 越界倍速把原来有效的覆盖弄掉了");
+                return false;
+            }
+
+            adjustments.RecordExternalSubtitle(ratePath, subtitlePath);
+
+            if (!string.Equals(adjustments.Get(ratePath).ExternalSubtitlePath, subtitlePath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                Log(8, "按文件调整：本地外挂字幕的完整路径没有记对");
+                return false;
+            }
+
+            adjustments.RecordRate(stream, 1.5f);
+            store.RecordExternalSubtitle(ratePath, @"relative\movie.srt");
+            store.RecordExternalSubtitle(ratePath, @"https://example.com/movie.srt");
+            store.RecordExternalSubtitle(ratePath, Path.Combine(AppContext.BaseDirectory, "not-a-subtitle.jpg"));
+
+            if (adjustments.Get(stream).Rate != null ||
+                !string.Equals(adjustments.Get(ratePath).ExternalSubtitlePath, subtitlePath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                Log(8, "按文件调整：流也记了倍速，或坏外挂路径覆盖了原来的有效路径");
+                return false;
+            }
+
+            // “清除最近播放”保留用户逐项调出来的东西，新加的倍速与外挂路径也一样。
+            store.Clear();
+
+            if (adjustments.Get(ratePath).Rate == null ||
+                adjustments.Get(ratePath).ExternalSubtitlePath == null)
+            {
+                Log(8, "按文件调整：「清除最近播放」把倍速或外挂字幕记忆清掉了");
+                return false;
+            }
+
+            adjustments.ForgetRate(ratePath);
+
+            if (adjustments.Get(ratePath).Rate != null ||
+                adjustments.Get(ratePath).ExternalSubtitlePath == null)
+            {
+                Log(8, "按文件调整：忘记倍速时没有只清倍速覆盖，或顺手清掉了外挂字幕");
+                return false;
+            }
+
+            adjustments.RecordRate(ratePath, 1.5f);
+            adjustments.RecordTracks(ratePath, audioTrackId: 2, subtitleTrackId: 3,
+                clearExternalSubtitle: true);
+
+            if (adjustments.Get(ratePath).ExternalSubtitlePath != null ||
+                adjustments.Get(ratePath).SubtitleTrackId != 3 ||
+                Math.Abs((adjustments.Get(ratePath).Rate ?? 0) - 1.5f) > 0.0001f)
+            {
+                Log(8, "按文件调整：选内嵌字幕时没有只清外挂记忆，或误伤了倍速 / 音频轨");
+                return false;
+            }
+
             // ---- 改一次就该落盘：这一条要碰磁盘（用一条自己的路径，免得和别的检查打架）----
             // 这条路径只是 history.json 里的一个键，不需要真的存在文件——
             // 所以别把它挪到 smoke-tags 之类的目录下（那是第 9 步才建的，而这里在第 4 步跑）
@@ -222,9 +297,25 @@ namespace SmokeTest
                 return false;
             }
 
+            var eagerSubtitle = Path.Combine(AppContext.BaseDirectory, "adjust-eager.srt");
+            File.WriteAllText(eagerSubtitle, "1\n00:00:00,000 --> 00:00:01,000\neager\n");
+            new PerFileAdjustments(store).RecordRate(diskPath, 1.0f);
+            new PerFileAdjustments(store).RecordExternalSubtitle(diskPath, eagerSubtitle);
+
+            if (!WaitForRateAndSubtitleOnDisk(diskPath, eagerSubtitle, 5))
+            {
+                var now = new PerFileAdjustments(PlaybackHistory.Load()).Get(diskPath);
+
+                Log(8, "按文件调整：倍速 / 外挂字幕没有马上落盘"
+                        + $"（磁盘上倍速 {now.Rate?.ToString() ?? "null"}"
+                        + $"、字幕 {now.ExternalSubtitlePath ?? "null"}）");
+                return false;
+            }
+
             // 收尾：这条记录不该留在 history.json 里影响后面的检查
             store.Forget(diskPath);
             store.Save();
+            TryDelete(eagerSubtitle);
 
             Log(8, "按文件记住的调整正常：音画 / 字幕延迟与歌词偏移各记各的、读不建壳、"
                     + "网络流不记、改一次就已经落盘、「清除最近播放」不碰它们");
@@ -242,6 +333,27 @@ namespace SmokeTest
 
                 if (fromDisk.AudioDelayMilliseconds == audio &&
                     fromDisk.SubtitleDelayMilliseconds == subtitle)
+                    return true;
+
+                Thread.Sleep(50);
+            }
+
+            return false;
+        }
+
+        private static bool WaitForRateAndSubtitleOnDisk(
+            string path, string subtitlePath, int seconds)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(seconds);
+
+            while (DateTime.UtcNow < deadline)
+            {
+                var adjustments = new PerFileAdjustments(PlaybackHistory.Load());
+                var got = adjustments.Get(path);
+
+                if (got.Rate is float rate && Math.Abs(rate - 1.0f) < 0.0001f &&
+                    string.Equals(got.ExternalSubtitlePath, subtitlePath,
+                        StringComparison.OrdinalIgnoreCase))
                     return true;
 
                 Thread.Sleep(50);

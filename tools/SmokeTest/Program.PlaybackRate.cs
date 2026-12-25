@@ -4,6 +4,8 @@
 // 真窗体上走真实 ProcessCmdKey / 菜单 / 菜单勾选 / 状态栏，最后验一条自定义键。
 // 全屏浮条显示另见 Program.PlaybackRate.Fullscreen.cs，仍挂在第 13 项里。
 
+using 播放器.Core;
+
 namespace SmokeTest
 {
     internal static partial class Program
@@ -198,10 +200,12 @@ namespace SmokeTest
         private static bool CheckPlaybackRateInMainForm()
         {
             var wav = Path.Combine(AppContext.BaseDirectory, "playback-rate.wav");
+            var wav2 = Path.Combine(AppContext.BaseDirectory, "playback-rate-b.wav");
 
             try
             {
                 WriteWav(wav, seconds: 30, frequency: 440);
+                WriteWav(wav2, seconds: 30, frequency: 550);
 
                 using var form = new 播放器.MainForm(Array.Empty<string>());
                 form.Show();
@@ -335,24 +339,139 @@ namespace SmokeTest
                     return false;
                 }
 
+                // ---- 1.51.0：按文件记倍速，恢复覆盖不得改全局默认 ----
+                if (!form.ProcessShortcut(Keys.Control | Keys.Up) ||
+                    !form.ProcessShortcut(Keys.Control | Keys.Up) ||
+                    Math.Abs(form.Engine.Rate - 1.5f) > 0.01f ||
+                    Math.Abs((new PerFileAdjustments(form.History).Get(wav).Rate ?? 0) - 1.5f) > 0.01f)
+                {
+                    Log(22, "倍速记忆：把第一个文件明确调到 1.5 倍后，文件覆盖或全局默认没写对");
+                    return false;
+                }
+
+                form.AddPathsForTest(new[] { wav2 });
+                PumpMessages(100);
+                form.Playback.PlayIndex(1);
+
+                if (!PumpUntil(() => string.Equals(form.Engine.CurrentPath, wav2,
+                        StringComparison.OrdinalIgnoreCase), 15000))
+                {
+                    Log(22, "倍速记忆：没有切到第二个测试音频");
+                    return false;
+                }
+
+                if (!form.ProcessShortcut(Keys.Control | Keys.Down) ||
+                    !form.ProcessShortcut(Keys.Control | Keys.Down) ||
+                    !form.ProcessShortcut(Keys.Control | Keys.Down) ||
+                    Math.Abs(form.Engine.Rate - 0.75f) > 0.01f || Math.Abs(form.Settings.Rate - 0.75f) > 0.01f)
+                {
+                    Log(22, "倍速记忆：第二个文件没有明确调到 0.75 倍，或全局默认没同步成 0.75");
+                    return false;
+                }
+
+                // 打开第一个文件：恢复它自己的 1.5，但全局默认必须仍是第二个文件刚设的 0.75。
+                form.Playback.PlayIndex(0);
+
+                if (!PumpUntil(() => string.Equals(form.Engine.CurrentPath, wav,
+                        StringComparison.OrdinalIgnoreCase) && Math.Abs(form.Engine.Rate - 1.5f) < 0.02f, 15000))
+                {
+                    Log(22, "倍速记忆：切回第一个文件时没有恢复它记住的 1.5 倍");
+                    return false;
+                }
+
+                if (Math.Abs(form.Settings.Rate - 0.75f) > 0.01f || form.RateStatusLabelText != "1.5x" ||
+                    !form.MenuRateForget!.Enabled || form.CheckedRatePresetCount != 1 ||
+                    !form.IsRatePresetChecked(1.5f))
+                {
+                    Log(22, "倍速记忆：自动恢复覆盖时污染了全局默认，或菜单 / 标签没有显示有效值"
+                            + $"（默认 {form.Settings.Rate}，标签 {form.RateStatusLabelText}，忘记可用 {form.MenuRateForget.Enabled}）");
+                    return false;
+                }
+
+                form.MenuRateForget.PerformClick();
+
+                if (Math.Abs(form.Engine.Rate - 0.75f) > 0.01f || Math.Abs(form.Settings.Rate - 0.75f) > 0.01f ||
+                    new PerFileAdjustments(form.History).Get(wav).Rate != null ||
+                    Math.Abs((new PerFileAdjustments(form.History).Get(wav2).Rate ?? 0) - 0.75f) > 0.01f ||
+                    form.MenuRateForget.Enabled || !form.StatusText.Contains("跟随默认", StringComparison.Ordinal))
+                {
+                    Log(22, "倍速记忆：忘记第一个文件的倍速后没有回到默认 0.75，或误改了默认 / 第二个文件");
+                    return false;
+                }
+
+                // 明确“忘记”之后，第一个文件再打开必须跟随 0.75，而不是又复活 1.5。
+                form.Playback.PlayIndex(1);
+                PumpUntil(() => string.Equals(form.Engine.CurrentPath, wav2,
+                    StringComparison.OrdinalIgnoreCase), 15000);
+                form.Playback.PlayIndex(0);
+
+                if (!PumpUntil(() => string.Equals(form.Engine.CurrentPath, wav,
+                        StringComparison.OrdinalIgnoreCase) && Math.Abs(form.Engine.Rate - 0.75f) < 0.02f, 15000))
+                {
+                    Log(22, "倍速记忆：忘记之后重开第一个文件没有跟随默认 0.75");
+                    return false;
+                }
+
+                // 再明确设为 1.5，随后打开记住 0.75 的文件：恢复 0.75 不能把它反写成全局默认。
+                foreach (var unused in new[] { 0, 1, 2 })
+                {
+                    if (!form.ProcessShortcut(Keys.Control | Keys.Up))
+                    {
+                        Log(22, "倍速记忆：重新给第一个文件调速时快捷键没有生效");
+                        return false;
+                    }
+                }
+
+                form.Playback.PlayIndex(1);
+
+                if (!PumpUntil(() => string.Equals(form.Engine.CurrentPath, wav2,
+                        StringComparison.OrdinalIgnoreCase) && Math.Abs(form.Engine.Rate - 0.75f) < 0.02f, 15000))
+                {
+                    Log(22, "倍速记忆：第二个文件再次打开时没有恢复自己的 0.75 倍");
+                    return false;
+                }
+
+                if (Math.Abs(form.Settings.Rate - 1.5f) > 0.01f)
+                {
+                    Log(22, "倍速记忆：恢复第二个文件的 0.75 倍时把全局默认从 1.5 改掉了");
+                    return false;
+                }
+
+                form.Close();
+                PumpMessages(150);
+
+                if (Math.Abs(AppSettings.Load().Rate - 1.5f) > 0.01f)
+                {
+                    Log(22, "倍速记忆：保存会话时用恢复出来的引擎速度反写了全局默认（应为 1.5）");
+                    return false;
+                }
+
+                // 这段改过默认；交还给后面的步骤时恢复原来的 1.0。
+                var restore = AppSettings.Load();
+                restore.Rate = 1.0f;
+                restore.Save();
+
                 Log(22, "倍速快捷键正常：没媒体也能设；有媒体时三键改引擎 / 设置 / 状态栏 / 标签 / 六档勾选，"
-                        + "菜单动作同一条命令，连续调到 2.0 / 0.5 后无动作且不环绕");
+                        + "菜单动作同一条命令，连续调到 2.0 / 0.5 后无动作且不环绕；"
+                        + "按文件记的倍速可恢复 / 忘记，恢复与退出都不污染全局默认");
                 return true;
             }
             finally
             {
                 TryDelete(wav);
+                TryDelete(wav2);
             }
         }
 
         private static bool CheckPlaybackRateMenu(播放器.MainForm form)
         {
             if (form.MenuRateUp == null || form.MenuRateDown == null || form.MenuRateReset == null ||
+                form.MenuRateForget == null ||
                 form.RatePresetMenuCount != PlaybackRate.Presets.Count ||
-                form.RateMenu.DropDownItems.Count != 3 + 1 + form.RatePresetMenuCount)
+                form.RateMenu.DropDownItems.Count != 4 + 1 + form.RatePresetMenuCount)
             {
-                Log(22, "倍速菜单：「播放速度」子菜单不是 3 个动作 + 分隔线 + 6 个预设"
-                        + $"（动作 {form.MenuRateUp != null}/{form.MenuRateDown != null}/{form.MenuRateReset != null}，"
+                Log(22, "倍速菜单：「播放速度」子菜单不是 4 个动作 + 分隔线 + 6 个预设"
+                        + $"（动作 {form.MenuRateUp != null}/{form.MenuRateDown != null}/{form.MenuRateReset != null}/{form.MenuRateForget != null}，"
                         + $"预设 {form.RatePresetMenuCount}，总项 {form.RateMenu.DropDownItems.Count}）");
                 return false;
             }
@@ -362,8 +481,9 @@ namespace SmokeTest
             if (!ReferenceEquals(items[0], form.MenuRateUp) ||
                 !ReferenceEquals(items[1], form.MenuRateDown) ||
                 !ReferenceEquals(items[2], form.MenuRateReset) ||
-                items[3] is not ToolStripSeparator ||
-                items[4] is not ToolStripMenuItem firstPreset ||
+                !ReferenceEquals(items[3], form.MenuRateForget) ||
+                items[4] is not ToolStripSeparator ||
+                items[5] is not ToolStripMenuItem firstPreset ||
                 firstPreset.Text != "0.5 倍")
             {
                 Log(22, "倍速菜单：动作没有排在最上面，或分隔线 / 原六个预设的顺序被改掉了");
@@ -386,6 +506,15 @@ namespace SmokeTest
                             + $"（{item.Text} / {item.ShortcutKeyDisplayString} / 可点={item.Enabled}）");
                     return false;
                 }
+            }
+
+            var forget = form.MenuRateForget!;
+
+            if (forget.Text != "忘记此文件的倍速" || !string.IsNullOrEmpty(forget.ShortcutKeyDisplayString) ||
+                forget.Enabled || form.CommandBindings.Any(binding => ReferenceEquals(binding.Item, forget)))
+            {
+                Log(22, "倍速菜单：「忘记此文件的倍速」应无快捷键、初始禁用，且不是全局命令");
+                return false;
             }
 
             var help = form.BuildShortcutsText();

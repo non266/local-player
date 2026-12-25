@@ -13,7 +13,9 @@ namespace 播放器.Core
             long lyricsOffsetMilliseconds,
             ScreenRotation rotation = ScreenRotation.None,
             int? audioTrackId = null,
-            int? subtitleTrackId = null)
+            int? subtitleTrackId = null,
+            float? rate = null,
+            string? externalSubtitlePath = null)
         {
             AudioDelayMilliseconds = audioDelayMilliseconds;
             SubtitleDelayMilliseconds = subtitleDelayMilliseconds;
@@ -21,6 +23,8 @@ namespace 播放器.Core
             Rotation = rotation;
             AudioTrackId = audioTrackId;
             SubtitleTrackId = subtitleTrackId;
+            Rate = rate;
+            ExternalSubtitlePath = externalSubtitlePath;
         }
 
         /// <summary>音画延迟：正值 = 声音延后。</summary>
@@ -41,6 +45,12 @@ namespace 播放器.Core
         /// <summary>上次选的字幕轨 id；<c>null</c> = 没记过，<c>-1</c> = 特意关掉了字幕。</summary>
         public int? SubtitleTrackId { get; }
 
+        /// <summary>上次明确设置的倍速；<c>null</c> = 跟随全局默认，<c>1.0</c> 是有效覆盖。</summary>
+        public float? Rate { get; }
+
+        /// <summary>上次成功加载的本地外挂字幕完整路径；<c>null</c> = 没有记忆。</summary>
+        public string? ExternalSubtitlePath { get; }
+
         /// <summary>几样都是"没调过"。</summary>
         public bool IsEmpty =>
             AudioDelayMilliseconds == 0 &&
@@ -48,7 +58,9 @@ namespace 播放器.Core
             LyricsOffsetMilliseconds == 0 &&
             Rotation == ScreenRotation.None &&
             AudioTrackId == null &&
-            SubtitleTrackId == null;
+            SubtitleTrackId == null &&
+            Rate == null &&
+            ExternalSubtitlePath == null;
     }
 
     /// <summary>
@@ -84,8 +96,11 @@ namespace 播放器.Core
             _history.TryGetLyricsOffset(path, out var offset);
             _history.TryGetRotation(path, out var rotation);
             _history.TryGetTracks(path, out var audioTrackId, out var subtitleTrackId);
+            var hasRate = _history.TryGetRate(path, out var rate);
+            _history.TryGetExternalSubtitle(path, out var externalSubtitlePath);
 
-            return new TrackAdjustments(audio, subtitle, offset, rotation, audioTrackId, subtitleTrackId);
+            return new TrackAdjustments(audio, subtitle, offset, rotation, audioTrackId, subtitleTrackId,
+                hasRate ? rate : null, externalSubtitlePath);
         }
 
         /// <summary>记住这个文件的音画 / 字幕延迟，并立刻落盘（一次都不许丢，见 <see cref="SaveEagerly"/>）。</summary>
@@ -121,11 +136,55 @@ namespace 播放器.Core
         /// 记住这个文件选的音轨 / 字幕轨（1.7.0 F3），并立刻落盘。
         /// <para>字幕传 <c>-1</c> 表示"用户特意关掉了字幕"——与"没记过"（<c>null</c>）是两件事。</para>
         /// </summary>
-        public void RecordTracks(string? path, int? audioTrackId, int? subtitleTrackId)
+        public void RecordTracks(
+            string? path,
+            int? audioTrackId,
+            int? subtitleTrackId,
+            bool clearExternalSubtitle = false)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
 
             _history.RecordTracks(path, audioTrackId, subtitleTrackId);
+            if (clearExternalSubtitle) _history.ClearExternalSubtitle(path);
+            SaveEagerly();
+        }
+
+        /// <summary>记下这个文件明确设置的倍速并立即落盘。</summary>
+        public void RecordRate(string? path, float rate)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            _history.RecordRate(path, rate);
+            SaveEagerly();
+        }
+
+        /// <summary>忘记这个文件的倍速覆盖；全局默认和其它记忆保持不变。</summary>
+        public void ForgetRate(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            _history.ClearRate(path);
+            SaveEagerly();
+        }
+
+        /// <summary>
+        /// 记下这个文件成功加载的本地外挂字幕路径并立即落盘。内嵌字幕 id 保留为下次
+        /// 外挂文件不在时的回退，不拿外挂字幕当次产生的易变轨道 id 覆盖它。
+        /// </summary>
+        public void RecordExternalSubtitle(string? path, string? subtitlePath)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            _history.RecordExternalSubtitle(path, subtitlePath);
+            SaveEagerly();
+        }
+
+        /// <summary>只清这个文件的外挂字幕记忆，保留音轨与内嵌字幕记忆。</summary>
+        public void ClearExternalSubtitle(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            _history.ClearExternalSubtitle(path);
             SaveEagerly();
         }
 

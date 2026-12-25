@@ -67,6 +67,14 @@
   **649 文件 / 257,711,536 B（245.8 MB）**、版本与卸载项恢复。安装目录没有另跑全量冒烟；
   真实鼠标 / 高 DPI 人工观感复核仍未执行。
 
+### 发行（2026-12-25）
+
+- 标签 `v1.51.0` → 提交 `d23d9ee`（实现提交 `72e6fc1`），`main` 已推送。Release
+  <https://github.com/non266/local-player/releases/tag/v1.51.0> id `497279795`，Latest、
+  非 draft / 非 prerelease，`published_at` `2026-12-25T12:01:58Z`（本地 20:01:58）。
+  两资产服务端 digest 与本地 SHA256 一致，state 均 `uploaded`；匿名 Range 两者均 206 / 2048 B，
+  总大小正确且首 2048 字节 SHA256 与本地一致；latest 为 `v1.51.0`。只上传 ASCII 资产名。
+
 ## [1.50.0] - 2026-12-24
 
 > 下一首队列窗口二期（多选 / 拖动 / 窗口内撤销）+ Meting User-Agent 带真实版本与仓库地址。

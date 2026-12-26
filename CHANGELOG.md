@@ -79,6 +79,18 @@
   发版前 `dotnet list 播放器.csproj package --vulnerable --include-transitive`：当前源下没有
   易受攻击的包。
 
+### 发行（2026-12-26）
+
+- 标签 `v1.52.0`（annotated tag 对象 `8e0ec8785499d01ca59e3d4e141527565c820dbe`）→ 提交
+  `4ef3694`（实现提交 `8003147`），`main` 已推送。Release
+  <https://github.com/non266/local-player/releases/tag/v1.52.0> id `498433848`，Latest、
+  非 draft / 非 prerelease，`published_at` `2026-12-26T13:18:31Z`（本地 21:18:31）；标题
+  「1.52.0：按文件记住多个播放书签」。
+- 两资产服务端 digest 与本地 SHA256 一致：portable asset id `946560510`、setup asset id
+  `946560511`；大小 100,286,336 / 62,343,204，state 均 `uploaded`。匿名 Range 两者均 **206** /
+  2048 B，`Content-Range` 总大小正确；首 2048 字节 SHA256 与本地一致（portable `6CB1742F…`、
+  setup `1698E725…`）；`gh api .../releases/latest` 为 `v1.52.0`。只上传 ASCII 资产名。
+
 ## [1.51.0] - 2026-12-25
 
 > 随机“上一首”回到实际听歌轨迹；按文件记住倍速与外挂字幕。

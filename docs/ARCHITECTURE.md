@@ -9,19 +9,20 @@
 
 ## 1. 现状（数字是量出来的，不是估的）
 
-1.51.0 新增 `Core/PlaybackTrail` 一个产品文件与 `Program.PlaybackTrail` 一个测试文件；
-仍是第 37 个运行步骤 / 第 42 项检查；详情见 §70。1.50.0 的两个产品 partial 见 §69，
+1.52.0 新增 `Core/PlaybackBookmarks`、`MainForm.Bookmarks`、`Ui/PlaybackBookmarksDialog`、
+`Ui/BookmarkNoteDialog` 四个产品文件与三个 `Program.Bookmarks.*` 测试文件；新增第 38 个运行步骤 /
+第 43 项检查（全量 38 个运行步骤 / 43 项检查），详情见 §71。1.51.0 的随机轨迹与按文件记速 / 外挂字幕见 §70。1.50.0 的两个产品 partial 见 §69，
 1.49.0 的三个产品文件与三个测试分部见 §68。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 75,644 行 / **266 个文件** |
-| `Core/` | 28,288 行 / 123 个文件 |
-| `Ui/` | 27,691 行 / 91 个文件 |
-| `MainForm*` 这一族 partial | 19,588 行 / **51 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 48,917 行 / 133 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 77,618 行 / **270 个文件** |
+| `Core/` | 28,892 行 / 124 个文件 |
+| `Ui/` | 28,490 行 / 93 个文件 |
+| `MainForm*` 这一族 partial | 20,159 行 / **52 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 50,005 行 / 136 个文件 |
 
-> 数字最后一次量是在 **2026-12-25（1.51.0：随机历史回退与按文件记速 / 外挂字幕）**。
+> 数字最后一次量是在 **2026-12-26（1.52.0：按文件记多个播放书签）**。
 >
 > 1.49.0 那一版的记录（2026-12-22：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期）：
 > 新增三个产品文件与三个测试分部，详情见 §68。
@@ -854,11 +855,11 @@ SMOKE TEST FAILED：有 1 处反射调用没找到目标方法（那些断言等
 
 ## 15. 每个改动的验收方式（本项目一直在用的做法）
 
-> 这一节现在有了一条命令的版本：`tools\release-check.ps1`（Debug + Release 构建 + 全量 37 个运行步骤 / 42 项检查 + 摘要）。
+> 这一节现在有了一条命令的版本：`tools\release-check.ps1`（Debug + Release 构建 + 全量 38 个运行步骤 / 43 项检查 + 摘要）。
 > 维护期的规矩、已知问题的分诊与发版纪律见 [docs/维护手册.md](维护手册.md)。
 
 1. **全量冒烟测试**：`dotnet build 播放器.csproj -c Debug` → `dotnet build tools\SmokeTest\SmokeTest.csproj -c Debug`
-   → `cd bin\Debug\net10.0-windows10.0.19041.0 && dotnet SmokeTest.dll`（37 个运行步骤 / 42 项检查，跑完会清掉临时数据目录）。
+   → `cd bin\Debug\net10.0-windows10.0.19041.0 && dotnet SmokeTest.dll`（38 个运行步骤 / 43 项检查，跑完会清掉临时数据目录）。
 2. **Debug / Release 都要 0 警告 0 错误**（离线时 RESTORE 会带一条缓存下来的 NU1900，见第 11 节末尾的环境说明）。
 3. **变异验证**：新加的检查必须"改坏了就会红"。做法是把被测行为临时改错，
    确认测试以一句具体的错误失败，然后改回来。例：
@@ -1058,7 +1059,7 @@ F4 在 `Program.MainForm.Duplicates.cs`——没让 `Program.MainForm.Playlist.c
 | | `PlaylistWorkspace` | 列表模型、插播队列、排序依据、筛选词；`Matches` 保留 OrdinalIgnoreCase（土耳其语区规则） |
 | | `MediaSession`（原 `TrackLyricsSession`） | 当前曲目的路径 / 标签 / 歌词 / 封面 / 歌词偏移 / 标签版本号 |
 | | `HistoryService` | `PlaybackHistory` + `PerFileAdjustments` + 每 100 拍后台落盘；关掉"记住位置"仍 `MarkPlayed` |
-| `Ui`（WinForms 零件 + 界面模块） | `PlayerCommand` / `CommandBinder` | 36 条命令、37 个快捷键、F1 帮助正文、菜单 / 工具条绑定 |
+| `Ui`（WinForms 零件 + 界面模块） | `PlayerCommand` / `CommandBinder` | 37 条命令、38 个快捷键、F1 帮助正文、菜单 / 工具条绑定 |
 | | `WindowSurfaceController` | 视频 / 音频 / 迷你三种形态互斥切换、各自的几何、全屏入口、形态变化通知 |
 | | `VideoWindowModule` / `AudioWindowModule` / `FullscreenModule` | 三种形态各自的外壳、卡片、全屏进度条生命周期 |
 | | `MiniPlayerView` / `NowPlayingView` / `FullscreenProgressBar` / `PlaybackControls` | 看得见的零件 |
@@ -2916,3 +2917,60 @@ ThumbnailQueue（专用线程）
 - 新增一个产品文件 `Core/PlaybackTrail.cs` 与一个测试文件 `Program.PlaybackTrail.cs`；Meting 的
   `UserAgentVersion` 随产品从 1.50 升到 1.51，仍是同一组合法静态产品名 / 仓库地址。最终变异、测试与
   文档回填到 [1.51.0计划.md](1.51.0计划.md) 与 CHANGELOG。
+
+## 71. 按文件记多个播放书签（1.52.0）
+
+### 71.1 独立数据与冲突边界
+
+- `Core/PlaybackBookmarks` 管 `数据目录\bookmarks.json`（v1，`files[].path` / `bookmarks[].id,ms,note`）。
+  不并进 `history.json`：历史每 20 秒写一次、只留 2000 条，「清除最近播放」会清空它，而书签是
+  用户明确记下的文字，要独立保留。也不进设置、设置方案、会话快照、m3u、标签或在线缓存。
+- 文件路径是唯一身份：只收带盘符的完整本地路径，`Path.GetFullPath` 后用不区分大小写的字典归一；
+  URL / 光盘 / UNC 不记，映射网络盘只按盘符看、不做 I/O。每条书签有稳定随机 ID，改备注与删除按
+  ID；同一时刻允许不同书签，位置不参与身份。备注去掉首尾空白，控制字符压成空格，最多 200；
+  空备注有效。单文件新添加上限 100、总量 5000；超出只拒绝新增，不裁掉旧记录。
+- 每次增删改先在副本上完成，再整份序列化给 `SafeFile.WriteAllText`（临时文件 → 改名），成功才
+  替换 `_files`。失败时内存与磁盘都不变。读不到 / 版本不识 / 大于 8 MiB / 顶层结构不对时保留原文件
+  进入只读，所有修改与迁移都拒绝并说明；单条坏记录或坏路径跳过、缺 / 重 ID 补新并报告。
+  书签只由界面线程同步改，没有后台写，所以不需要等历史写入或合并旧快照。
+
+### 71.2 主窗体与两个窗口
+
+- `MainForm.Bookmarks` 是界面接线：在当前本地媒体处于播放 / 暂停、时长已知且位置小于时长时，
+  `Ctrl+B`（`PlayerCommandId.BookmarkAdd`）先捕获路径、毫秒位置与时长，再弹 `BookmarkNoteDialog`。
+  弹窗期间播放继续；确认仍用捕获的快照，不重新取时间，只在还是同一文件时重新取一次现在时长
+  防止文件变短。添加不暂停、不定位。保存失败由弹窗保留文字、显示错误并可重试；取消不写。
+- 子菜单 `播放 → 播放书签` 列出当前文件的全部条目并直接跳转；`PlaybackBookmarksDialog` 非模态
+  单实例，时间 / 备注两列，支持添加当前时间、跳转、改备注、删除。它只吃主窗体给的当前文件快照；
+  刷新按稳定 ID 保留选择，删除回退到原位置的下一个幸存项，文件切换 / 停止清空旧行。书签只按
+  `bookmarks.json` 中的完整路径查找，不扫描目录或按文件名猜归属。
+- 跳转是当前文件的普通 `SeekTo`：播放中继续、暂停保持暂停；位置不在当前时长内只说明、保留书签，
+  不截断。本程序的自然结束会调用 `PlaybackCoordinator.Stop()`，与用户停止一样已经清掉引擎媒体
+  （不是“仍保有该媒体”的 `Ended`），所以此时跳转按无媒体禁用；书签仍保留，重新播放文件后可跳。
+  A-B 回跳、历史写入等现有规则不变。换文件后旧窗口不会拿旧行去改新文件（回调带路径并再次核对）。
+- `PlayerCommandCatalog` 多一条 `BookmarkAdd`、默认 `Ctrl+B`，命令可用性快照多一个
+  `CanAddBookmark`。200 ms 计时器只在“可添加”布尔值变化时刷新命令表面与管理窗口，因为时长通常
+  在 `Opened` 之后才出现；文件 / 状态变化仍由 `UpdateTransportState` 立即刷新。
+- `ShortcutBinding.ResolveEffective` 让明确覆盖过宿主的键优先：老用户已把 `Ctrl+B` 分给另一条命令时，
+  新命令本次没有默认键并提示，不抢旧绑定；正常启动仍是 37 条命令 / 38 个默认键。快捷键设置窗口、
+  F1 和菜单都读同一份生效表，没有另存一套。
+
+### 71.3 重新定位
+
+- `MainForm.Relocation` 用现有“已接受的旧 → 新”去重映射调用 `PlaybackBookmarks.RelocatePaths`，
+  在历史与手选缓存迁移之后。目标没有书签则搬过去，已有就合并且保留两边全部文字（不按位置 /
+  备注去重），撞 ID 的后来者补新 ID；一次只写一次。写失败旧路径与目标原样、不迁一半，状态栏
+  说明书签未迁移；撤销只还原列表路径，不把书签搬回旧路径。普通移动 / 改名不识别。
+
+### 71.4 测试、边界与结果
+
+- 新增第 38 个运行步骤 / 第 43 项检查：`Program.Bookmarks.Core` 覆盖存储往返 / 校验 / 上限 /
+  写失败 / 只读 / 损坏与坏条 / 快捷键迁移 / 重新定位合并；`Program.Bookmarks.Dialogs` 覆盖备注窗
+  失败重试与两个窗口的选择 / 回调 / 布局；`Program.Bookmarks.MainForm` 用 30 秒与 4 秒 WAV 走真实
+  主窗体 / libvlc，覆盖命令 / 捕获时间不漂移 / 菜单 / 非模态窗口 / 增删改 / 暂停跳转 / 越界 /
+  同名文件隔离 / 停止 / 自然播完 / 重新定位。不新增设置项、依赖、安装器或文件格式，只多一个
+  bookmarks.json、37 条命令 / 38 个默认键；Meting 的静态 User-Agent 版本随产品到 1.52。
+- 最终全量 `release-check` **433 秒全绿**（冒烟 **421,683 ms，38 / 43**；Debug / Release 0 警告
+  0 错误；`docs-check` 绿）；**13 条有效变异全部按预期变红并逐字节还原**。默认快捷键生效表若与
+  出厂值相同，`PlayerCommandCatalog.Configure` 恢复成“无用户覆盖”，避免后续设置测试把默认当覆盖。
+  最终结果、变异清单、自然播完边界与未做项回填到 [1.52.0计划.md](1.52.0计划.md) 与 CHANGELOG。

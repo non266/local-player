@@ -136,7 +136,7 @@ namespace SmokeTest
                 if (success.UserAgents.Count != 2
                     || success.UserAgents.Any(agent =>
                         !string.Equals(agent, Meting.UserAgentShortLink, StringComparison.Ordinal))
-                    || !Meting.UserAgentShortLink.Contains("local-player/1.51", StringComparison.Ordinal)
+                    || !Meting.UserAgentShortLink.Contains("local-player/1.52", StringComparison.Ordinal)
                     || !Meting.UserAgentShortLink.Contains(Meting.RepositoryUrl, StringComparison.Ordinal))
                 {
                     Log(41, "Meting 短链：每一跳没有带上含版本与仓库地址的 User-Agent（收到 "

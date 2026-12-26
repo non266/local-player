@@ -91,6 +91,9 @@ namespace 播放器
 
             // 「下一首播放」那两项跟着"列表空不空 / 队列空不空"走，同理。
             RefreshQueueMenu();
+
+            // 1.52.0：播放书签只跟当前文件；换歌 / 停止 / 状态变化时菜单与仍开着的窗口一起刷新。
+            RefreshBookmarksUi();
         }
 
         private void UpdateWindowTitle()

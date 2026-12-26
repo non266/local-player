@@ -185,6 +185,22 @@ namespace 播放器
                 cacheMigration = new OnlineCacheRelocationResult();
             }
 
+            PlaybackBookmarksRelocationResult bookmarkMigration;
+
+            try
+            {
+                bookmarkMigration = _bookmarks.RelocatePaths(migrationPairs);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Swallowed("重新定位后迁移播放书签失败", ex);
+                bookmarkMigration = new PlaybackBookmarksRelocationResult
+                {
+                    Ok = false,
+                    Error = "播放书签迁移失败"
+                };
+            }
+
             var parts = new List<string>
             {
                 "已重新定位 " + applied + " 项（Ctrl+Z 可撤销）"
@@ -218,8 +234,26 @@ namespace 播放器
             if (cacheMigration.Failed > 0)
                 parts.Add(cacheMigration.Failed + " 条手选缓存迁移失败（旧条目保留）");
 
+            if (bookmarkMigration.Ok)
+            {
+                if (bookmarkMigration.BookmarkCount > 0)
+                {
+                    parts.Add("播放书签已迁移 " + bookmarkMigration.BookmarkCount + " 条（"
+                              + (bookmarkMigration.MovedFiles + bookmarkMigration.MergedFiles) + " 个文件"
+                              + (bookmarkMigration.MergedFiles > 0
+                                  ? "，其中 " + bookmarkMigration.MergedFiles + " 个与目标已有书签合并"
+                                  : string.Empty)
+                              + "）");
+                }
+            }
+            else
+            {
+                parts.Add("播放书签未迁移：" + bookmarkMigration.Error);
+            }
+
             if ((historyMigration.Ok && historyMigration.Moved + historyMigration.Merged > 0) ||
-                cacheMigration.Moved > 0)
+                cacheMigration.Moved > 0 ||
+                (bookmarkMigration.Ok && bookmarkMigration.BookmarkCount > 0))
             {
                 parts.Add("撤销只还原列表路径，不迁回播放记忆");
             }
@@ -228,6 +262,7 @@ namespace 播放器
             if (duplicateTargets > 0)
                 parts.Add(duplicateTargets + " 项的新路径已在列表中，可用「移除重复项」清理");
 
+            RefreshBookmarksUi();
             SetStatus(string.Join("；", parts));
             UpdateWindowTitle();
 

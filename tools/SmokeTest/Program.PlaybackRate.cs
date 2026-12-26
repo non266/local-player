@@ -1,6 +1,6 @@
 // 检查点 22 / 36：1.46.0 倍速快捷键。
 //
-// 规则（六档、容差、不环绕）是纯函数，先单独断言；命令目录再核对 36 条 / 37 个键；
+// 规则（六档、容差、不环绕）是纯函数，先单独断言；命令目录再核对 37 条 / 38 个键；
 // 真窗体上走真实 ProcessCmdKey / 菜单 / 菜单勾选 / 状态栏，最后验一条自定义键。
 // 全屏浮条显示另见 Program.PlaybackRate.Fullscreen.cs，仍挂在第 13 项里。
 
@@ -98,9 +98,9 @@ namespace SmokeTest
             var all = PlayerCommandCatalog.Defaults;
             var shortcutCount = all.Sum(definition => definition.DefaultShortcuts.Count);
 
-            if (all.Count != 36 || shortcutCount != 37)
+            if (all.Count != 37 || shortcutCount != 38)
             {
-                Log(22, $"倍速命令：命令目录应是 36 条 / 37 个默认键，现在是 {all.Count} 条 / {shortcutCount} 个键");
+                Log(22, $"倍速命令：命令目录应是 37 条 / 38 个默认键，现在是 {all.Count} 条 / {shortcutCount} 个键");
                 return false;
             }
 
@@ -147,7 +147,7 @@ namespace SmokeTest
                     return false;
                 }
 
-                var blocked = new CommandAvailability(false, false, false, false, false, false);
+                var blocked = new CommandAvailability(false, false, false, false, false, false, false);
 
                 if (!PlayerCommandCatalog.CanExecute(id, blocked))
                 {
@@ -192,7 +192,7 @@ namespace SmokeTest
                 return false;
             }
 
-            Log(22, "倍速命令正常：36 条命令 / 37 个键，三组默认键与菜单显示正确，"
+            Log(22, "倍速命令正常：37 条命令 / 38 个键，三组默认键与菜单显示正确，"
                     + "始终可用，撞车 / 保留键 / 清空仍走现有校验");
             return true;
         }

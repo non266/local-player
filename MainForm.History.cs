@@ -78,6 +78,10 @@ namespace 播放器
             if (!string.IsNullOrEmpty(_settings.LoadWarning)) warnings.Add(_settings.LoadWarning!);
             if (!string.IsNullOrEmpty(History.LoadWarning)) warnings.Add(History.LoadWarning!);
             if (!string.IsNullOrEmpty(PlaylistLibraryWarning)) warnings.Add(PlaylistLibraryWarning!);
+            if (!string.IsNullOrEmpty(_bookmarks.LoadError))
+                warnings.Add("播放书签读不出来，原文件保持不动（只读）：" + _bookmarks.LoadError);
+            else if (!string.IsNullOrEmpty(_bookmarks.LoadWarning))
+                warnings.Add(_bookmarks.LoadWarning);
 
             // 媒体键只注册上一部分时也要说一句：哪个键按了没反应，用户看不出来是被人占了
             if (!string.IsNullOrEmpty(_mediaKeyWarning)) warnings.Add(_mediaKeyWarning!);

@@ -96,7 +96,8 @@ namespace 播放器
             _playlist.Count > 0,
             IsAudioWindow,
             IsMiniWindow,
-            IsFullscreen);
+            IsFullscreen,
+            CanAddBookmarkNow());
 
         /// <summary>
         /// 把菜单与工具栏接到命令上。只接"目录里有"的那些；主题 / 倍速的六个预设 /
@@ -124,6 +125,7 @@ namespace 播放器
             if (_menuRateUp != null) BindCommand(_menuRateUp, PlayerCommandId.RateUp);
             if (_menuRateDown != null) BindCommand(_menuRateDown, PlayerCommandId.RateDown);
             if (_menuRateReset != null) BindCommand(_menuRateReset, PlayerCommandId.RateReset);
+            if (_menuAddBookmark != null) BindCommand(_menuAddBookmark, PlayerCommandId.BookmarkAdd);
 
             // ---- 字幕菜单 ----
             BindCommand(menuSubtitleOpen, PlayerCommandId.OpenSubtitle);
@@ -173,12 +175,12 @@ namespace 播放器
         /// </summary>
         private void ApplyShortcutOverrides()
         {
-            var overrides = ShortcutBinding.Resolve(_settings.ShortcutOverrides, out var warnings);
+            var overrides = ShortcutBinding.ResolveEffective(_settings.ShortcutOverrides, out var warnings);
             PlayerCommandCatalog.Configure(overrides);
 
             _shortcutWarning = warnings.Count == 0
                 ? null
-                : "快捷键有 " + warnings.Count + " 条认不识（已按默认键）：" + string.Join("；", warnings);
+                : "快捷键有 " + warnings.Count + " 条说明：" + string.Join("；", warnings);
         }
 
         /// <summary>
@@ -288,6 +290,9 @@ namespace 播放器
                 case PlayerCommandId.RateReset:
                     ResetRate();
                     break;
+                case PlayerCommandId.BookmarkAdd:
+                    AddBookmarkAtCurrentPosition();
+                    break;
                 case PlayerCommandId.VolumeUp:
                     AdjustVolume(5);
                     break;
@@ -376,6 +381,14 @@ namespace 播放器
         {
             switch (id)
             {
+                case PlayerCommandId.BookmarkAdd when _bookmarks.IsReadOnly:
+                    SetStatus("播放书签当前是只读的：" + _bookmarks.LoadError);
+                    break;
+
+                case PlayerCommandId.BookmarkAdd:
+                    SetStatus(BookmarkAddBlockedReason());
+                    break;
+
                 case PlayerCommandId.TogglePlaylist when IsAudioWindow:
                     SetStatus($"音频窗口没有播放列表；按 {KeyOf(PlayerCommandId.ToggleWindowMode)} 切回视频窗口");
                     break;

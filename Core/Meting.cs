@@ -179,7 +179,7 @@ namespace 播放器.Core
         internal const string RepositoryUrl = "https://github.com/non266/local-player";
 
         /// <summary>User-Agent 里的程序版本；发版时与 csproj 一起更新。</summary>
-        internal const string UserAgentVersion = "1.51";
+        internal const string UserAgentVersion = "1.52";
 
         /// <summary>Meting API、歌词与封面（含 <c>type=song</c> 兜底）共用的来源标记。</summary>
         internal const string UserAgentClient =

@@ -45,6 +45,10 @@ namespace 播放器
 
             UpdateProgress();
 
+            // 时长 / 当前时刻通常要等开播后才知道；从“现在不能加”变成“能加”时把
+            // 已看到的菜单可用性刷新一次，不靠用户重新切换窗口来碰运气。
+            SyncBookmarkAddAvailabilityFromTimer();
+
             // 网络流 / 网络位置打开得慢（1.21.0）：到点说一句，不自动停（见 MainForm.SlowOpen.cs）。
             CheckSlowOpen();
 

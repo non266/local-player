@@ -46,6 +46,7 @@ namespace 播放器.Ui
         RateUp,
         RateDown,
         RateReset,
+        BookmarkAdd,
         VolumeUp,
         VolumeDown,
         Mute,
@@ -153,7 +154,8 @@ namespace 播放器.Ui
         bool HasPlaylistItems,
         bool IsAudioWindow,
         bool IsMiniWindow,
-        bool IsFullscreen);
+        bool IsFullscreen,
+        bool CanAddBookmark);
 
     /// <summary>
     /// 命令目录：唯一的命令清单 + 快捷键映射 + F1 帮助正文 + 可用性规则。
@@ -187,6 +189,9 @@ namespace 播放器.Ui
                 PlayerCommandId.RateDown, "播放速度减一档", "播放控制", false, Keys.Control | Keys.Down),
             new PlayerCommandDefinition(
                 PlayerCommandId.RateReset, "恢复正常速度（1.0 倍）", "播放控制", false, Keys.Control | Keys.D0),
+            new PlayerCommandDefinition(
+                PlayerCommandId.BookmarkAdd, "在当前播放位置添加书签", "播放控制", false,
+                Keys.Control | Keys.B),
 
             // ---- 声音 ----
             new PlayerCommandDefinition(PlayerCommandId.VolumeUp, "音量增大", "声音", false, Keys.Up),
@@ -277,6 +282,7 @@ namespace 播放器.Ui
             }
 
             var list = new PlayerCommandDefinition[Defaults.Count];
+            var anyDifferent = false;
 
             for (var i = 0; i < Defaults.Count; i++)
             {
@@ -286,9 +292,13 @@ namespace 播放器.Ui
                     : definition.DefaultShortcuts.ToArray();
 
                 list[i] = definition.WithShortcuts(keys);
+
+                // ResolveEffective 会返回每个命令的生效键（包括没改过的默认值）；
+                // 整张表仍等于出厂值就按“没有覆盖”处理，别让测试 / 调用方以为用户改过快捷键。
+                if (!keys.SequenceEqual(definition.DefaultShortcuts)) anyDifferent = true;
             }
 
-            _effective = list;
+            _effective = anyDifferent ? list : null;
         }
 
         /// <summary>恢复出厂快捷键（"全部恢复默认"与测试收尾用）。</summary>
@@ -344,6 +354,7 @@ namespace 播放器.Ui
             PlayerCommandId.RateUp => true,
             PlayerCommandId.RateDown => true,
             PlayerCommandId.RateReset => true,
+            PlayerCommandId.BookmarkAdd => availability.CanAddBookmark,
             PlayerCommandId.VolumeUp => true,
             PlayerCommandId.VolumeDown => true,
             PlayerCommandId.Mute => true,

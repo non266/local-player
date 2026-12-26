@@ -129,6 +129,82 @@ namespace 播放器.Ui
         }
 
         /// <summary>
+        /// 解析覆盖并给出真正要套用的生效表（1.52.0）。
+        /// <para>
+        /// 用户明确改过的键优先。版本新增一条带默认键的命令时，如果这个键早已被用户分给
+        /// 另一条命令，就不再让新命令的默认键生效——否则两条命令会共用一个键，先按目录顺序的
+        /// 那条会把用户的旧绑定抢走。不会被抢的命令只在本次没有默认键，用户仍可在快捷键
+        /// 设置里给它另设；没有冲突时就是普通默认表。
+        /// </para>
+        /// </summary>
+        public static Dictionary<PlayerCommandId, Keys[]> ResolveEffective(
+            IReadOnlyList<string>? entries, out List<string> warnings)
+        {
+            var explicitOverrides = Resolve(entries, out warnings);
+            var claimed = new Dictionary<Keys, PlayerCommandId>();
+
+            // 先记明确覆盖占了哪些键。两条明确覆盖自己撞车仍交给设置窗口校验，
+            // 这里不悄悄删掉任何一条。
+            foreach (var definition in PlayerCommandCatalog.Defaults)
+            {
+                if (!explicitOverrides.TryGetValue(definition.Id, out var keys)) continue;
+
+                foreach (var key in keys)
+                {
+                    if (claimed.TryGetValue(key, out var other))
+                    {
+                        var otherName = PlayerCommandCatalog.Defaults
+                            .FirstOrDefault(item => item.Id == other)?.HelpText ?? other.ToString();
+                        warnings.Add($"「{ShortcutKeyText.Format(key)}」同时被你分给了「{otherName}」"
+                                     + $"和「{definition.HelpText}」，请到快捷键设置里改掉");
+                    }
+                    else
+                    {
+                        claimed[key] = definition.Id;
+                    }
+                }
+            }
+
+            var effective = new Dictionary<PlayerCommandId, Keys[]>();
+
+            foreach (var definition in PlayerCommandCatalog.Defaults)
+            {
+                if (explicitOverrides.TryGetValue(definition.Id, out var explicitKeys))
+                {
+                    effective[definition.Id] = explicitKeys.ToArray();
+                    continue;
+                }
+
+                var kept = new List<Keys>();
+                var blocked = new List<string>();
+
+                foreach (var key in definition.DefaultShortcuts)
+                {
+                    if (claimed.TryGetValue(key, out var owner) && owner != definition.Id)
+                    {
+                        var ownerName = PlayerCommandCatalog.Defaults
+                            .FirstOrDefault(item => item.Id == owner)?.HelpText ?? owner.ToString();
+                        blocked.Add($"「{ShortcutKeyText.Format(key)}」 → 「{ownerName}」");
+                    }
+                    else
+                    {
+                        kept.Add(key);
+                    }
+                }
+
+                if (blocked.Count > 0)
+                {
+                    warnings.Add($"「{definition.HelpText}」的默认键 {string.Join("、", blocked)} "
+                                 + "已被你改给别的命令，所以它本次没有默认键；要的话可在快捷键设置里另设");
+                }
+
+                effective[definition.Id] = kept.ToArray();
+            }
+
+            return effective;
+        }
+
+        /// <summary>
         /// 把"生效的按键表"压成设置条目：只写与出厂默认不同的（含"清空成没有键"）。
         /// 顺序按命令表，读起来稳定。
         /// </summary>

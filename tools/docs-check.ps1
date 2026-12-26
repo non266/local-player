@@ -455,9 +455,9 @@ Assert-Contains "docs\参考手册.md" $reference "全屏倍速显示" "参考�
 Assert-Contains "docs\ARCHITECTURE.md" $architecture "倍速快捷键与全屏倍速显示（1.46.0）" "ARCHITECTURE 要写 1.46.0 的倍速快捷键与全屏倍速显示"
 Assert-Contains "README.md" $readme "Ctrl+↑" "README 的快捷键表 / 功能列表要写倍速快捷键"
 Assert-Contains "docs\介绍.md" $intro "Ctrl+0" "介绍要写倍速恢复键"
-Assert-Contains "README.md" $readme "36 条" "README 的命令目录数要更新到 36 条"
-Assert-Contains "docs\介绍.md" $intro "36 条" "介绍的命令目录数要更新到 36 条"
-Assert-Contains "docs\参考手册.md" $reference "36 条" "参考手册的命令目录数要更新到 36 条"
+Assert-Contains "README.md" $readme "37 条" "README 的命令目录数要更新到 37 条"
+Assert-Contains "docs\介绍.md" $intro "37 条" "介绍的命令目录数要更新到 37 条"
+Assert-Contains "docs\参考手册.md" $reference "37 条" "参考手册的命令目录数要更新到 37 条"
 Assert-Contains "docs\维护手册.md" $manual "B64" "维护手册要补 B64"
 Assert-Contains "CHANGELOG.md" $changelog "1.46.0" "CHANGELOG 要写 1.46.0"
 Assert-Contains "CHANGELOG.md" $changelog "倍速快捷键" "CHANGELOG 要写倍速快捷键"
@@ -552,6 +552,17 @@ Assert-Contains "CHANGELOG.md" $changelog "1.51.0" "CHANGELOG 要写 1.51.0"
 Assert-Contains "CHANGELOG.md" $changelog "随机上一首沿真实轨迹回退" "CHANGELOG 要写 1.51.0 的随机回退"
 Assert-Absent "docs\参考手册.md" $reference "但**`上一个` 仍回列表里的上一项**" "1.51.0 起随机上一个不再固定回列表上一项"
 Assert-Absent "docs\参考手册.md" $reference '外挂字幕文件本身不记（它没有' "1.51.0 起外挂字幕按路径记"
+
+# 1.52.0：按文件记多个播放书签。
+Assert-Contains "README.md" $readme "播放书签（1.52.0）" "README 要写 1.52.0 的播放书签"
+Assert-Contains "README.md" $readme "local-player/1.52" "README 要写 1.52.0 的 Meting User-Agent 版本"
+Assert-Contains "README.md" $readme "bookmarks.json" "README 数据目录要写独立的 bookmarks.json"
+Assert-Contains "docs\介绍.md" $intro "播放书签（1.52.0）" "介绍要写 1.52.0 的播放书签"
+Assert-Contains "docs\参考手册.md" $reference "播放书签（1.52.0）" "参考手册要写 1.52.0 的播放书签"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "按文件记多个播放书签（1.52.0）" "ARCHITECTURE 要写 1.52.0"
+Assert-Contains "docs\维护手册.md" $manual "B74" "维护手册要补 B74"
+Assert-Contains "CHANGELOG.md" $changelog "1.52.0" "CHANGELOG 要写 1.52.0"
+Assert-Contains "CHANGELOG.md" $changelog "播放书签" "CHANGELOG 要写 1.52.0 的播放书签"
 
 # ---------------------------------------------------------------- 摘要
 

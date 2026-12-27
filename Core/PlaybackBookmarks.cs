@@ -52,6 +52,53 @@ namespace 播放器.Core
             new PlaybackBookmarkResult(false, error, null);
     }
 
+    /// <summary>书签在全部文件中的身份：完整路径 + 该文件内的稳定 ID，不能只看 ID。</summary>
+    public readonly record struct PlaybackBookmarkKey(string Path, string Id);
+
+    /// <summary>书签库里的一行：某个本地文件上的一条书签。</summary>
+    public sealed class PlaybackBookmarkLibraryEntry
+    {
+        internal PlaybackBookmarkLibraryEntry(string filePath, PlaybackBookmark bookmark)
+        {
+            FilePath = filePath;
+            Bookmark = bookmark;
+        }
+
+        /// <summary>规范化后的完整本地路径。</summary>
+        public string FilePath { get; }
+
+        public PlaybackBookmark Bookmark { get; }
+
+        public PlaybackBookmarkKey Key => new PlaybackBookmarkKey(FilePath, Bookmark.Id);
+    }
+
+    /// <summary>批量删除的结果；失败时内存和磁盘都保持原样。</summary>
+    public sealed class PlaybackBookmarkBatchDeleteResult
+    {
+        private PlaybackBookmarkBatchDeleteResult(bool ok, string error, int deletedCount, int emptiedFiles)
+        {
+            Ok = ok;
+            Error = error;
+            DeletedCount = deletedCount;
+            EmptiedFiles = emptiedFiles;
+        }
+
+        public bool Ok { get; }
+
+        public string Error { get; }
+
+        public int DeletedCount { get; }
+
+        /// <summary>删掉最后一条后被清掉的空文件组数。</summary>
+        public int EmptiedFiles { get; }
+
+        internal static PlaybackBookmarkBatchDeleteResult Success(int deletedCount, int emptiedFiles) =>
+            new PlaybackBookmarkBatchDeleteResult(true, string.Empty, deletedCount, emptiedFiles);
+
+        internal static PlaybackBookmarkBatchDeleteResult Fail(string error) =>
+            new PlaybackBookmarkBatchDeleteResult(false, error, 0, 0);
+    }
+
     /// <summary>重新定位后迁移书签的结果；失败时内存和磁盘都保持迁移前。</summary>
     public sealed class PlaybackBookmarksRelocationResult
     {
@@ -161,6 +208,30 @@ namespace 播放器.Core
                 .ThenBy(item => item.Id, StringComparer.Ordinal)
                 .Select(item => new PlaybackBookmark(item.Id, item.PositionMs, item.Note))
                 .ToArray();
+        }
+
+        /// <summary>
+        /// 全部非空文件组的只读快照，按路径、位置、ID 稳定排列。供跨文件书签库使用；
+        /// 不查询文件是否存在、不写盘，也不把空文件组列成行。
+        /// </summary>
+        public IReadOnlyList<PlaybackBookmarkLibraryEntry> ListAll()
+        {
+            var rows = new List<PlaybackBookmarkLibraryEntry>();
+
+            foreach (var pair in _files
+                         .Where(pair => pair.Value.Count > 0)
+                         .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                foreach (var entry in pair.Value
+                             .OrderBy(item => item.PositionMs)
+                             .ThenBy(item => item.Id, StringComparer.Ordinal))
+                {
+                    rows.Add(new PlaybackBookmarkLibraryEntry(
+                        pair.Key, new PlaybackBookmark(entry.Id, entry.PositionMs, entry.Note)));
+                }
+            }
+
+            return rows.ToArray();
         }
 
         /// <summary>
@@ -345,6 +416,65 @@ namespace 播放器.Core
 
             _files = working;
             return PlaybackBookmarkResult.Success();
+        }
+
+        /// <summary>
+        /// 一次删除选中的一条或多条书签。先规范化并按路径 + ID 去重；只要有一条找不到，
+        /// 整次拒绝（不能删一半）。全部有效才在副本上一次修改、只原子写一次；写成功才换内存。
+        /// 空选择视为无事可做，不写盘。
+        /// </summary>
+        public PlaybackBookmarkBatchDeleteResult DeleteMany(IEnumerable<PlaybackBookmarkKey>? keys)
+        {
+            if (keys == null) return PlaybackBookmarkBatchDeleteResult.Success(0, 0);
+
+            var requested = new List<PlaybackBookmarkKey>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var key in keys)
+            {
+                if (!TryNormalizeLocalPath(key.Path, out var fullPath, out var pathError))
+                    return PlaybackBookmarkBatchDeleteResult.Fail(pathError);
+
+                if (string.IsNullOrWhiteSpace(key.Id))
+                    return PlaybackBookmarkBatchDeleteResult.Fail("有一条书签没有 ID，不能删除");
+
+                if (seen.Add(fullPath + "\0" + key.Id))
+                    requested.Add(new PlaybackBookmarkKey(fullPath, key.Id));
+            }
+
+            if (requested.Count == 0) return PlaybackBookmarkBatchDeleteResult.Success(0, 0);
+
+            if (LoadError != null)
+                return PlaybackBookmarkBatchDeleteResult.Fail(ReadOnlyFailure());
+
+            var working = CloneFiles();
+            var deleted = 0;
+            var emptiedFiles = 0;
+
+            foreach (var key in requested)
+            {
+                if (!working.TryGetValue(key.Path, out var list) ||
+                    list.All(item => item.Id != key.Id))
+                {
+                    return PlaybackBookmarkBatchDeleteResult.Fail(
+                        "有书签已经不在库里，可能刚被删除；请刷新后再试，这次没有删除任何书签");
+                }
+
+                list.RemoveAll(item => item.Id == key.Id);
+                deleted++;
+
+                if (list.Count == 0)
+                {
+                    working.Remove(key.Path);
+                    emptiedFiles++;
+                }
+            }
+
+            if (!TryPersist(working, out var writeError))
+                return PlaybackBookmarkBatchDeleteResult.Fail(writeError);
+
+            _files = working;
+            return PlaybackBookmarkBatchDeleteResult.Success(deleted, emptiedFiles);
         }
 
         /// <summary>

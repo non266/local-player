@@ -1,5 +1,11 @@
 # 全能本地播放器
 
+[![GitHub Release](https://img.shields.io/github/v/release/non266/local-player?label=release&style=flat-square)](https://github.com/non266/local-player/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/non266/local-player/total?label=downloads&style=flat-square)](https://github.com/non266/local-player/releases)
+[![License](https://img.shields.io/github/license/non266/local-player?label=license&style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6?style=flat-square)](#环境要求)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download/dotnet/10.0)
+
 一个 Windows 上的本地音视频播放器：经典 WinForms 界面，播放内核用 VLC（libvlc 3.0.24），
 **不需要另装 VLC**。
 
@@ -70,7 +76,7 @@
   程序再追加 `server` / `type` / `id`；固定参数也会随歌词 / 封面与 `type=song` 兜底请求。
   地址里的查询参数明文保存在设置 / 设置方案导出里；错误文本和日志里的 URL 会去掉查询串。
 - **Meting 来源标识（1.50.0）**：列表、歌词、封面与短链请求的 User-Agent 会带
-  `local-player/1.52` 和公开仓库地址 `https://github.com/non266/local-player`（版本随产品升到 1.52；1.51.0 时为 `local-player/1.51`，1.50.0 引入时为 `local-player/1.50`），便于服务端识别版本与来源；
+  `local-player/1.53` 和公开仓库地址 `https://github.com/non266/local-player`（版本随产品升到 1.53；1.52.0 时为 `local-player/1.52`，1.51.0 时为 `local-player/1.51`，1.50.0 引入时为 `local-player/1.50`），便于服务端识别版本与来源；
   不包含服务地址、查询参数 / token、Cookie 或用户输入。
 - **随机“上一首”与按文件记忆（1.51.0）**：随机模式短按“上一个”沿本次真正听过的轨迹回退，
   连续按可继续往前；回退后再按“下一个”仍是新的随机结果，超过 3 秒仍先回本曲开头。
@@ -80,6 +86,11 @@
   位置按触发时刻保存。同一个本地文件可存多个书签（最多 100 条，全部文件合计 5000 条），
   「管理当前文件的播放书签…」可添加、跳转、改备注和删除；子菜单直接列出当前文件的已存位置。
   书签单独写入 `bookmarks.json`，跨重启保留；成功重新定位时随文件迁移并合并目标已有书签。
+- **播放书签库（1.53.0）**：「播放 → 播放书签 → 打开播放书签库…」不要求正在播放，一次列出
+  全部文件的文件名 / 完整路径 / 时刻 / 备注。可按文件名、路径或备注搜索（空格分隔多关键字，
+  全部命中），点列头按文件名 / 路径 / 时间 / 备注升降序。旧文件、离线文件也能改备注，可多选
+  删除并一次原子写；选择按「路径 + 书签 ID」保留，同 ID 不会串到另一个文件。跳转仍只认当前
+  已加载的本地文件，不会替用户换歌或加载别处文件；这个窗口不查文件是否存在，也不自动清理。
 - **歌词与封面**：同目录 `.lrc` → 内嵌歌词 → `.txt`；UTF-8 / UTF-16 / GBK；点行跳转、悬停看时间、
   按文件记住的歌词偏移；内嵌 / 外挂封面；可选 LrcAPI 在线歌词与封面（地址自己填，密钥 DPAPI 加密，
   128 MB 本地缓存；自动挑错时可从服务端返回的候选里**手选**歌词 / 封面；
@@ -143,7 +154,7 @@ dotnet build 播放器.csproj -c Release
 ## 测试
 
 冒烟测试覆盖内核、窗体、设置、标签 / 歌词、列表、光盘、网络位置、文件浏览器、文件页导航等，共
-**38 个运行步骤 / 43 项检查**；不需要外部媒体文件，需要真实视频的那一步用 `播放器_TEST_VIDEO`
+**39 个运行步骤 / 44 项检查**；不需要外部媒体文件，需要真实视频的那一步用 `播放器_TEST_VIDEO`
 指定，不指定就如实跳过；Meting 的真实接口那一段用 `播放器_TEST_METING=1` 打开，默认只打本地假服务器。
 
 ```powershell
@@ -153,6 +164,7 @@ cd bin/Debug/net10.0-windows10.0.19041.0
 $env:播放器_TEST_VIDEO = "D:\某个视频.mp4"   # 可选
 dotnet SmokeTest.dll                          # 全量约 6～7 分钟
 dotnet SmokeTest.dll 文件浏览器                # 只跑某一块
+dotnet SmokeTest.dll 播放书签库                # 只跑跨文件书签库
 ```
 
 文档与源码的一致性、发版前的完整检查：
@@ -194,10 +206,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\release-check.ps1
 ```
 播放器.csproj        工程文件（net10.0-windows10.0.19041.0 / WinForms / x64）
 Program.cs           入口：DPI、libvlc 初始化、未处理异常兜底
-MainForm*.cs         主窗口，按职责拆成 52 个 partial
+MainForm*.cs         主窗口，按职责拆成 53 个 partial
 Core/                与界面无关的核心逻辑（播放、扫描、标签、设置、网络）
 Ui/                  自绘控件、主题、对话框
-tools/SmokeTest/     冒烟测试（同一个 partial class 按功能拆成 136 个文件）
+tools/SmokeTest/     冒烟测试（同一个 partial class 按功能拆成 139 个文件）
 tools/pack.ps1       发布打包（自包含 publish + 便携 zip + Inno 安装包）
 docs/                介绍、参考手册、架构、维护手册与各版本计划
 native/              VLC 原包里缺的 DVD 插件（来源与哈希）
@@ -374,11 +386,14 @@ native/              VLC 原包里缺的 DVD 插件（来源与哈希）
 - **随机播放的“上一首”（1.51.0）**：只在随机开启时沿本次运行实际成功打开的轨迹回退，最多 100 项；
   停止、切换随机或载入新列表会重置，不跨重启、不进会话快照。没有可用历史时才沿用列表上一项；
   回退后按“下一个”不恢复旧的前向支路，插播 / 队列 / 失败的现行规则不变。
-- **播放书签（1.52.0）**：只给当前本地文件、时长已知且正处在播放 / 暂停时添加。位置取命令触发时的
-  引擎毫秒值；备注可空、最多 200 字。弹窗期间播放不暂停，确认时也不会重新取时间。书签只保存在
-  `bookmarks.json`，不写媒体 / m3u / 历史 / 会话快照，不在文件间自动清理，也不按内容识别改名文件。
-  管理窗口只列当前文件，不提供跨文件书签库；超出文件现有时长的位置不截断跳转，保留后可自己删。
-  文件自然播放结束时程序会停止并清掉引擎媒体，此时跳转不可用；再次播放文件后书签仍在。
+- **播放书签（1.52.0）** 与 **播放书签库（1.53.0）**：只给当前本地文件、时长已知且正处在播放 /
+  暂停时添加。位置取命令触发时的引擎毫秒值；备注可空、最多 200 字。弹窗期间播放不暂停，确认时
+  也不会重新取时间。书签只保存在 `bookmarks.json`，不写媒体 / m3u / 历史 / 会话快照，不在文件间
+  自动清理，也不按内容识别改名文件。1.52.0 的「当前文件」管理窗口仍只列当前文件；1.53.0 的
+  「打开播放书签库…」跨文件列出、搜索、排序、改备注和批量删除，不要求文件正在播放，也不检查
+  文件是否存在；跳转仍只认当前已加载的本地文件，不替用户打开别的文件。没有导出 / 导入备份，
+  也不支持在库里改时间 / 添加当前位置 / 撤销删除。超出文件现有时长的位置不截断跳转，保留后可
+  自己删。文件自然播放结束时程序会停止并清掉引擎媒体，此时跳转不可用；再次播放文件后书签仍在。
 - **下一首队列窗口（1.47.0 / 1.50.0）**：1.50.0 起支持 `Ctrl` / `Shift` 多选；上移 / 下移 / 拖动把选中项
   当成一个块（块内顺序不变，非连续选择会跨过中间项），批量移除一次完成。窗口内编辑可撤销 / 重做
   最多 8 步，清空后空列表仍可撤销；撤销只在窗口内有效，关闭、自然出队、外部入队 / 换路径 / 恢复快照

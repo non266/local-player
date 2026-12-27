@@ -24,6 +24,7 @@ namespace 播放器
         private ToolStripMenuItem? _menuBookmarks;
         private ToolStripMenuItem? _menuAddBookmark;
         private ToolStripMenuItem? _menuManageBookmarks;
+        private ToolStripMenuItem? _menuOpenBookmarkLibrary;
         private PlaybackBookmarksDialog? _bookmarksDialog;
         private bool? _bookmarkAddAvailable;
 
@@ -32,6 +33,8 @@ namespace 播放器
         internal ToolStripMenuItem? MenuAddBookmark => _menuAddBookmark;
 
         internal ToolStripMenuItem? MenuManageBookmarks => _menuManageBookmarks;
+
+        internal ToolStripMenuItem? MenuOpenBookmarkLibrary => _menuOpenBookmarkLibrary;
 
         internal PlaybackBookmarksDialog? BookmarksDialogForTest => _bookmarksDialog;
 
@@ -68,8 +71,16 @@ namespace 播放器
             };
             _menuManageBookmarks.Click += (s, e) => ShowPlaybackBookmarksDialog();
 
+            _menuOpenBookmarkLibrary = new ToolStripMenuItem("打开播放书签库…")
+            {
+                Name = "menuOpenBookmarkLibrary",
+                ToolTipText = "管理全部文件的书签：搜索、排序、改备注、批量删除"
+            };
+            _menuOpenBookmarkLibrary.Click += (s, e) => ShowBookmarkLibraryDialog();
+
             _menuBookmarks.DropDownItems.Add(_menuAddBookmark);
             _menuBookmarks.DropDownItems.Add(_menuManageBookmarks);
+            _menuBookmarks.DropDownItems.Add(_menuOpenBookmarkLibrary);
             _menuBookmarks.DropDownItems.Add(new ToolStripSeparator());
             _menuBookmarks.DropDownOpening += (s, e) => RebuildPlaybackBookmarksMenu();
 
@@ -174,14 +185,16 @@ namespace 播放器
         }
 
         private string? ShowBookmarkNotePrompt(
-            string title, string hint, string initial, Func<string, string?> commit)
+            string title, string hint, string initial, Func<string, string?> commit,
+            IWin32Window? ownerOverride = null)
         {
             if (BookmarkNotePromptForTest != null)
                 return BookmarkNotePromptForTest(title, hint, initial, commit);
 
-            var owner = _bookmarksDialog != null && !_bookmarksDialog.IsDisposed && _bookmarksDialog.Visible
-                ? (IWin32Window)_bookmarksDialog
-                : this;
+            var owner = ownerOverride
+                        ?? (_bookmarksDialog != null && !_bookmarksDialog.IsDisposed && _bookmarksDialog.Visible
+                            ? (IWin32Window)_bookmarksDialog
+                            : this);
 
             return BookmarkNoteDialog.Show(owner, _palette, title, hint, initial, commit);
         }
@@ -410,7 +423,12 @@ namespace 播放器
             if (_menuBookmarks == null) return;
 
             RebuildPlaybackBookmarksMenu();
+            RefreshCurrentBookmarkDialog();
+            RefreshBookmarkLibrary();
+        }
 
+        private void RefreshCurrentBookmarkDialog()
+        {
             var dialog = _bookmarksDialog;
             if (dialog == null || dialog.IsDisposed) return;
 
@@ -434,11 +452,13 @@ namespace 播放器
         /// <summary>下拉前 / 换歌 / 增删改后按当前文件重建书签子菜单。</summary>
         internal void RebuildPlaybackBookmarksMenu()
         {
-            if (_menuBookmarks == null || _menuAddBookmark == null || _menuManageBookmarks == null) return;
+            if (_menuBookmarks == null || _menuAddBookmark == null || _menuManageBookmarks == null ||
+                _menuOpenBookmarkLibrary == null)
+                return;
 
             var items = _menuBookmarks.DropDownItems;
 
-            for (var i = items.Count - 1; i >= 3; i--)
+            for (var i = items.Count - 1; i >= 4; i--)
             {
                 var item = items[i];
                 items.RemoveAt(i);
@@ -447,6 +467,7 @@ namespace 播放器
 
             var path = CurrentLocalBookmarkPath();
             _menuManageBookmarks.Enabled = path != null;
+            _menuOpenBookmarkLibrary!.Enabled = true;
             _menuBookmarks.Enabled = true;
 
             var bookmarks = path == null ? Array.Empty<PlaybackBookmark>() : _bookmarks.List(path);

@@ -141,9 +141,9 @@ namespace SmokeTest
 
                 form.RebuildPlaybackBookmarksMenu();
 
-                if (!BookmarkCheck(form.MenuBookmarks!.DropDownItems.Count == 4 &&
-                                   form.MenuBookmarks.DropDownItems[3].Text.Contains("第一处 重点", StringComparison.Ordinal) &&
-                                   form.MenuBookmarks.DropDownItems[3].Enabled &&
+                if (!BookmarkCheck(form.MenuBookmarks!.DropDownItems.Count == 5 &&
+                                   form.MenuBookmarks.DropDownItems[4].Text.Contains("第一处 重点", StringComparison.Ordinal) &&
+                                   form.MenuBookmarks.DropDownItems[4].Enabled &&
                                    form.MenuManageBookmarks!.Enabled,
                         "书签主窗体：添加后子菜单没有立即列出当前文件的这一条"))
                     return false;

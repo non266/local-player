@@ -564,6 +564,17 @@ Assert-Contains "docs\维护手册.md" $manual "B74" "维护手册要补 B74"
 Assert-Contains "CHANGELOG.md" $changelog "1.52.0" "CHANGELOG 要写 1.52.0"
 Assert-Contains "CHANGELOG.md" $changelog "播放书签" "CHANGELOG 要写 1.52.0 的播放书签"
 
+# 1.53.0：跨文件播放书签库。
+Assert-Contains "README.md" $readme "播放书签库（1.53.0）" "README 要写 1.53.0 的播放书签库"
+Assert-Contains "README.md" $readme "打开播放书签库…" "README 要写书签库入口"
+Assert-Contains "docs\介绍.md" $intro "播放书签库（1.53.0）" "介绍要写 1.53.0 的播放书签库"
+Assert-Contains "docs\参考手册.md" $reference "播放书签库（1.53.0）" "参考手册要写 1.53.0 的播放书签库"
+Assert-Contains "docs\参考手册.md" $reference "DeleteMany" "参考手册要写书签库的批量原子删除"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "跨文件播放书签库（1.53.0）" "ARCHITECTURE 要写 1.53.0"
+Assert-Contains "docs\维护手册.md" $manual "B75" "维护手册要补 B75"
+Assert-Contains "CHANGELOG.md" $changelog "1.53.0" "CHANGELOG 要写 1.53.0"
+Assert-Contains "CHANGELOG.md" $changelog "跨文件播放书签库" "CHANGELOG 要写 1.53.0 的播放书签库"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

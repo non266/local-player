@@ -93,6 +93,19 @@
   发版前 `dotnet list 播放器.csproj package --vulnerable --include-transitive`：当前源下没有
   易受攻击的包。
 
+### 发行（2026-12-27）
+
+- 标签 `v1.53.0`（annotated tag 对象 `464645516da5adb063ebba4cf054d4b35936baed`）→ 提交
+  `29cf15003b7cbafbf039f45c832e8e916ddf8817`（实现提交 `0138480`）；`main` 与标签已推送。
+  Release <https://github.com/non266/local-player/releases/tag/v1.53.0> id `499535872`，
+  **Latest**、非 draft / 非 prerelease；`published_at` `2026-12-27T12:37:34Z`（本地 20:37:34）；
+  标题「1.53.0：跨文件播放书签库」。
+- 服务端 digest 与本地 SHA256 一致：portable asset id `952172604`，setup asset id `952172603`；
+  大小 100,292,933 / 62,344,676，state 都是 `uploaded`。只上传上述 ASCII 名两个资产。
+  匿名 Range 两者均 **206** / 2048 B，`Content-Range` 总大小正确；远端首 2048 字节 SHA256 与
+  本地一致（portable `6CB1742F…DB24`、setup `1698E725…8522`）；
+  `gh api repos/non266/local-player/releases/latest` 为 `v1.53.0`。
+
 ## [1.52.0] - 2026-12-26
 
 > 按文件记多个播放书签：当前时刻 + 可选备注，跨重启保留，重新定位随文件迁移。

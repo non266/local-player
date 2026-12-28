@@ -352,20 +352,6 @@ namespace 播放器
                 return false;
             }
 
-            var metadataByIndex = new Dictionary<int, SessionItemMetadata>();
-
-            if (snapshot.ItemMetadata != null)
-            {
-                foreach (var item in snapshot.ItemMetadata)
-                {
-                    if (item == null) continue;
-                    if (item.Index < 0 || item.Index >= paths.Count) continue;
-                    if (string.IsNullOrWhiteSpace(item.Title)) continue;
-
-                    metadataByIndex[item.Index] = item;
-                }
-            }
-
             var rawName = (snapshot.PlaylistName ?? string.Empty).Trim();
             var hasName = rawName.Length > 0 && PlaylistLibrary.Exists(rawName);
 
@@ -388,15 +374,7 @@ namespace 播放器
                 {
                     _playlist.Clear();
 
-                    var items = new List<PlaylistItem>(paths.Count);
-
-                    for (var i = 0; i < paths.Count; i++)
-                    {
-                        if (metadataByIndex.TryGetValue(i, out var metadata))
-                            items.Add(new PlaylistItem(paths[i], metadata.Title, metadata.Artist));
-                        else
-                            items.Add(new PlaylistItem(paths[i]));
-                    }
+                    var items = CreateSessionPlaylistItems(paths, snapshot.ItemMetadata);
 
                     _playlist.AddRange(items);
 
@@ -434,6 +412,54 @@ namespace 播放器
                 error = ex.Message;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 把快照里按索引稀疏保存的显示标题 / 歌手绑到路径上。手动载入、自动恢复与草稿恢复
+        /// 共用这一处校验，越界、重复索引和没有标题的记录都安静跳过。
+        /// </summary>
+        private static List<PlaylistItem> CreateSessionPlaylistItems(
+            IReadOnlyList<string> paths,
+            IReadOnlyCollection<SessionItemMetadata>? metadata)
+        {
+            var metadataByIndex = new Dictionary<int, SessionItemMetadata>();
+
+            if (metadata != null)
+            {
+                foreach (var item in metadata)
+                {
+                    if (item == null) continue;
+                    if (item.Index < 0 || item.Index >= paths.Count) continue;
+                    if (string.IsNullOrWhiteSpace(item.Title)) continue;
+
+                    metadataByIndex[item.Index] = item;
+                }
+            }
+
+            var items = new List<PlaylistItem>(paths.Count);
+
+            for (var i = 0; i < paths.Count; i++)
+            {
+                items.Add(metadataByIndex.TryGetValue(i, out var item)
+                    ? new PlaylistItem(paths[i], item.Title, item.Artist)
+                    : new PlaylistItem(paths[i]));
+            }
+
+            return items;
+        }
+
+        /// <summary>
+        /// 启动自动恢复只取“确实是同一份上次列表”的快照元数据：路径顺序 / 重复项与当前项
+        /// 都要和设置里的上次会话一致。对不上就返回 null，不能把另一份列表的标题套过来。
+        /// </summary>
+        internal static IReadOnlyCollection<SessionItemMetadata>? MetadataForAutoRestore(
+            IReadOnlyList<string>? paths, int currentIndex, SessionSnapshot? snapshot)
+        {
+            if (paths == null || snapshot == null) return null;
+            if (snapshot.CurrentIndex != currentIndex) return null;
+            if (!SessionSnapshot.PathsEqual(paths, snapshot.Paths)) return null;
+
+            return snapshot.ItemMetadata;
         }
 
         /// <summary>「载入上次退出时的列表」：先按替换规则问，再应用快照。</summary>

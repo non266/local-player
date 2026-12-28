@@ -440,7 +440,10 @@ namespace 播放器
 
             _restoredSessionFiles = files;
 
-            _playlist.AddRange(files);
+            // 设置里的路径仍是这次自动恢复的范围；只有 session-last 确实是同一份列表时，
+            // 才借用它已经保存的标题 / 歌手，避免 Meting 条目在启动后退化回代理 URL。
+            var metadata = MetadataForAutoRestore(files, _settings.LastPlaylistIndex, _lastSessionSnapshot);
+            _playlist.AddRange(CreateSessionPlaylistItems(files, metadata));
 
             // 恢复上次的排序（此时时长还没扫描出来，按时长排会在扫描过程中逐步稳定下来）。
             if (_settings.SortField != PlaylistSortField.AddedOrder)

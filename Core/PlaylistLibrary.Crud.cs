@@ -143,10 +143,13 @@ namespace 播放器.Core
 
                 result.Tracks.Add(entry.Path);
 
-                // 1.41.0：只给网络流 / 光盘恢复 m3u 标题；本地文件仍按当前文件名显示，
+                // 只给网络流 / 光盘恢复 m3u 标题与可选独立歌手；本地文件仍按当前文件名显示，
                 // 免得旧歌单里的旧标题盖住用户改名后的文件。
-                var title = MediaFormats.IsLocationUri(entry.Path) ? entry.Title : null;
-                result.Items.Add(new PlaylistItem(entry.Path, title, null));
+                var isLocation = MediaFormats.IsLocationUri(entry.Path);
+                result.Items.Add(new PlaylistItem(
+                    entry.Path,
+                    isLocation ? entry.Title : null,
+                    isLocation ? entry.Artist : null));
             }
 
             result.Missing = result.Total - result.Tracks.Count;

@@ -245,9 +245,40 @@ namespace SmokeTest
                 return false;
             }
 
+            // 启动自动恢复只借用同一份列表的快照元数据；路径（含重复项）或当前项一变就不能套。
+            var autoPaths = new List<string> { "http://example.test/a", "http://example.test/b" };
+            var autoSnapshot = new 播放器.Core.SessionSnapshot
+            {
+                Paths = new List<string>(autoPaths),
+                CurrentIndex = 1,
+                ItemMetadata = new List<播放器.Core.SessionItemMetadata>
+                {
+                    new 播放器.Core.SessionItemMetadata
+                    {
+                        Index = 2,
+                        Title = "启动标题",
+                        Artist = "启动歌手"
+                    }
+                }
+            };
+
+            if (!ReferenceEquals(
+                    autoSnapshot.ItemMetadata,
+                    播放器.MainForm.MetadataForAutoRestore(autoPaths, 1, autoSnapshot)) ||
+                播放器.MainForm.MetadataForAutoRestore(
+                    new List<string> { autoPaths[1], autoPaths[0] }, 1, autoSnapshot) != null ||
+                播放器.MainForm.MetadataForAutoRestore(
+                    new List<string> { autoPaths[0], autoPaths[0] }, 1, autoSnapshot) != null ||
+                播放器.MainForm.MetadataForAutoRestore(autoPaths, 0, autoSnapshot) != null ||
+                播放器.MainForm.MetadataForAutoRestore(autoPaths, 1, null) != null)
+            {
+                Log(17, "会话快照：启动自动恢复没有只在路径 / 当前项一致时采用标题歌手");
+                return false;
+            }
+
             Log(17, "会话快照 Core 正常：字段 / 顺序 / 重复项 / 网络流往返、标题 / 歌手元数据与 v1 兼容、"
                     + "PathsEqual 规则、坏 JSON / 版本 4 / 空路径都不当成可用，超上限拒绝写入，"
-                    + "MatchesSavedContent 按顺序与内容比较");
+                    + "MatchesSavedContent 按顺序与内容比较，自动恢复只取同一份列表的元数据");
             return true;
         }
 

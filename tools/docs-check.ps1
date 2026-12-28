@@ -575,6 +575,20 @@ Assert-Contains "docs\维护手册.md" $manual "B75" "维护手册要补 B75"
 Assert-Contains "CHANGELOG.md" $changelog "1.53.0" "CHANGELOG 要写 1.53.0"
 Assert-Contains "CHANGELOG.md" $changelog "跨文件播放书签库" "CHANGELOG 要写 1.53.0 的播放书签库"
 
+# 1.54.0：Meting 标题与歌手在启动恢复、m3u / 歌单库重载后保留。
+Assert-Contains "README.md" $readme "Meting 标题与歌手恢复（1.54.0）" "README 要写 1.54.0 的 Meting 标题 / 歌手恢复"
+Assert-Contains "README.md" $readme "local-player/1.54" "README 要写 1.54.0 的 Meting User-Agent 版本"
+Assert-Absent "README.md" $readme "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
+Assert-Contains "docs\介绍.md" $intro "Meting 标题与歌手恢复（1.54.0）" "介绍要写 1.54.0 的 Meting 标题 / 歌手恢复"
+Assert-Absent "docs\介绍.md" $intro "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
+Assert-Contains "docs\参考手册.md" $reference "Meting 标题与歌手恢复（1.54.0）" "参考手册要写 1.54.0 的 Meting 标题 / 歌手恢复"
+Assert-Contains "docs\参考手册.md" $reference "#PLAYER-META" "参考手册要写 m3u 的可逆扩展元数据"
+Assert-Absent "docs\参考手册.md" $reference "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "Meting 标题与歌手持久化（1.54.0）" "ARCHITECTURE 要写 1.54.0"
+Assert-Contains "docs\维护手册.md" $manual "B76" "维护手册要补 B76"
+Assert-Contains "CHANGELOG.md" $changelog "1.54.0" "CHANGELOG 要写 1.54.0"
+Assert-Contains "CHANGELOG.md" $changelog "#PLAYER-META" "CHANGELOG 要写 1.54.0 的 m3u 扩展"
+
 # ---------------------------------------------------------------- 摘要
 
 Write-Host ""

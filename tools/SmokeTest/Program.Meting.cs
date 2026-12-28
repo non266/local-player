@@ -10,6 +10,7 @@ namespace SmokeTest
         private static bool TestMeting()
         {
             if (!CheckMetingPure()) return false;
+            if (!CheckMetingPlaylistMetadata()) return false;
             if (!CheckMetingReferences()) return false;
             if (!CheckMetingShortLinks()) return false;
             if (!CheckMetingFixedQueryHttp()) return false;
@@ -306,9 +307,9 @@ namespace SmokeTest
                 var entries = PlaylistFile.ReadEntries(m3u);
 
                 if (entries.Count != 1 || entries[0].Path != item.FilePath ||
-                    entries[0].Title != "标题 - 歌手")
+                    entries[0].Title != "标题" || entries[0].Artist != "歌手")
                 {
-                    Log(41, "Meting：m3u 保存 / 读取没有保留标题");
+                    Log(41, "Meting：m3u 保存 / 读取没有保留独立的标题 / 歌手");
                     return false;
                 }
             }
@@ -318,6 +319,115 @@ namespace SmokeTest
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 1.54.0：标题与歌手可逆落盘；旧歌单仍按组合标题显示，绝不猜歌手。
+        /// 坏元数据只影响它那一条，跳过扩展行后路径与 EXTINF 标题仍要正常读出来。
+        /// </summary>
+        private static bool CheckMetingPlaylistMetadata()
+        {
+            var root = Path.Combine(
+                AppContext.BaseDirectory, "meting-meta-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+
+            try
+            {
+                var item = new PlaylistItem(
+                    "http://127.0.0.1/tricky.mp3", "标 - 题,\"甲\"\\", "歌 - 手");
+                var own = Path.Combine(root, "own.m3u");
+                PlaylistFile.Save(own, new[] { item });
+
+                var ownText = File.ReadAllText(own);
+                var ownEntries = PlaylistFile.ReadEntries(own);
+
+                if (!ownText.Contains("#PLAYER-META:", StringComparison.Ordinal) ||
+                    ownEntries.Count != 1 ||
+                    ownEntries[0].Title != item.Title ||
+                    ownEntries[0].Artist != item.Artist ||
+                    new PlaylistItem(ownEntries[0].Path, ownEntries[0].Title, ownEntries[0].Artist)
+                        .DisplayName != item.DisplayName)
+                {
+                    Log(41, "Meting：带分隔符 / 引号 / 逗号的标题和歌手没有可逆往返");
+                    return false;
+                }
+
+                var legacy = Path.Combine(root, "legacy.m3u");
+                File.WriteAllText(
+                    legacy,
+                    "#EXTM3U\n"
+                    + "#EXTINF:-1,旧标题 - 旧歌手\n"
+                    + "http://127.0.0.1/legacy.mp3\n");
+
+                var old = PlaylistFile.ReadEntries(legacy);
+
+                if (old.Count != 1 || old[0].Title != "旧标题 - 旧歌手" || old[0].Artist != null)
+                {
+                    Log(41, "Meting：旧歌单只有组合标题时被猜拆了歌手，或原标题丢了");
+                    return false;
+                }
+
+                var mixed = Path.Combine(root, "mixed.m3u");
+                File.WriteAllText(
+                    mixed,
+                    "#EXTM3U\n"
+                    + "#EXTINF:-1,甲 - 乙\n"
+                    + "#PLAYER-META:{\"title\":\"甲\",\"artist\":\"乙\"}\n"
+                    + "http://127.0.0.1/one.mp3\n"
+                    + "#EXTINF:-1,坏行保留\n"
+                    + "#PLAYER-META:{not-json}\n"
+                    + "http://127.0.0.1/two.mp3\n"
+                    + "#PLAYER-META:{\"title\":\"孤儿\",\"artist\":\"谁\"}\n"
+                    + "#EXTINF:-1,第三条原文\n"
+                    + "#PLAYER-META:{\"title\":\"第三条\",\"artist\":\"歌手\",\"future\":1}\n"
+                    + "http://127.0.0.1/three.mp3\n"
+                    + "#PLAYER-META:{\"title\":\"被忽略\",\"artist\":\"谁\"}\n"
+                    + "http://127.0.0.1/four.mp3\n");
+
+                var entries = PlaylistFile.ReadEntries(mixed);
+
+                if (entries.Count != 4 ||
+                    entries[0].Title != "甲" || entries[0].Artist != "乙" ||
+                    entries[1].Title != "坏行保留" || entries[1].Artist != null ||
+                    entries[2].Title != "第三条" || entries[2].Artist != "歌手" ||
+                    entries[3].Title != null || entries[3].Artist != null)
+                {
+                    Log(41, "Meting：扩展元数据的坏行降级、未知字段兼容或相邻条目绑定不对（"
+                            + string.Join(" | ", entries.Select(
+                                e => (e.Title ?? "∅") + "/" + (e.Artist ?? "∅"))) + "）");
+                    return false;
+                }
+
+                var libraryName = "Meting元数据-" + Guid.NewGuid().ToString("N");
+                var libraryPath = Path.Combine(PlaylistLibrary.Directory, libraryName + ".m3u8");
+
+                try
+                {
+                    PlaylistLibrary.Save(libraryName, new[] { item });
+                    var loaded = PlaylistLibrary.Load(libraryName);
+                    var restored = loaded.Items.FirstOrDefault();
+
+                    if (!loaded.Ok || restored == null ||
+                        restored.Title != item.Title || restored.Artist != item.Artist ||
+                        restored.DisplayName != item.DisplayName)
+                    {
+                        Log(41, "Meting：歌单库保存 / 载入没有恢复独立标题与歌手");
+                        return false;
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(libraryPath)) File.Delete(libraryPath);
+                    PlaylistUsage.Remove(libraryName);
+                    PlaylistLibrary.Invalidate();
+                }
+
+                return true;
+            }
+            finally
+            {
+                TryDeleteDirectory(root);
+            }
         }
 
         private static bool CheckMetingFixedQueryHttp()
@@ -395,7 +505,7 @@ namespace SmokeTest
 
             if (agents.Length < 4
                 || agents.Any(agent => !string.Equals(agent, Meting.UserAgentClient, StringComparison.Ordinal))
-                || !Meting.UserAgentClient.Contains("local-player/1.53", StringComparison.Ordinal)
+                || !Meting.UserAgentClient.Contains("local-player/1.54", StringComparison.Ordinal)
                 || !Meting.UserAgentClient.Contains(Meting.RepositoryUrl, StringComparison.Ordinal)
                 || agents.Any(agent => agent.Contains("smoke-token", StringComparison.OrdinalIgnoreCase)))
             {
@@ -640,9 +750,10 @@ namespace SmokeTest
                 var entries = PlaylistFile.ReadEntries(temp);
 
                 if (entries.Count != 3 ||
-                    entries[0].Title != "测试单曲 - 测试歌手")
+                    entries[0].Title != "测试单曲" ||
+                    entries[0].Artist != "测试歌手")
                 {
-                    Log(41, "Meting 主窗体：保存的 m3u 没有保留标题");
+                    Log(41, "Meting 主窗体：保存的 m3u 没有保留独立标题 / 歌手");
                     return false;
                 }
 
@@ -658,10 +769,15 @@ namespace SmokeTest
                 var restored = form.Playlist.Items.FirstOrDefault(
                     i => string.Equals(i.FilePath, songResult.Tracks[0].Url, StringComparison.OrdinalIgnoreCase));
 
-                if (restored == null || restored.DisplayName != "测试单曲 - 测试歌手")
+                if (restored == null ||
+                    restored.Title != "测试单曲" ||
+                    restored.Artist != "测试歌手" ||
+                    restored.DisplayName != "测试单曲 - 测试歌手")
                 {
-                    Log(41, "Meting 主窗体：重新载入后标题没有恢复（"
-                            + (restored?.DisplayName ?? "找不到条目") + "）");
+                    Log(41, "Meting 主窗体：重新载入后标题 / 歌手没有恢复（"
+                            + (restored == null
+                                ? "找不到条目"
+                                : restored.Title + " / " + (restored.Artist ?? "∅")) + "）");
                     return false;
                 }
 

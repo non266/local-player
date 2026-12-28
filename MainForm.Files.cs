@@ -190,12 +190,12 @@ namespace 播放器
                 return false;
             }
 
-            // 1.41.0：网络流条目恢复 m3u 的 #EXTINF 标题；本地文件仍按文件名。
+            // 网络流条目恢复 m3u 的标题与可选独立歌手；本地文件仍按文件名。
             var items = entries
                 .Select(entry => new PlaylistItem(
                     entry.Path,
                     MediaFormats.IsLocationUri(entry.Path) ? entry.Title : null,
-                    null))
+                    MediaFormats.IsLocationUri(entry.Path) ? entry.Artist : null))
                 .ToList();
 
             var files = entries.Select(entry => entry.Path).ToList();

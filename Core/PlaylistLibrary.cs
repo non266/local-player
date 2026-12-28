@@ -55,7 +55,7 @@ namespace 播放器.Core
 
         /// <summary>
         /// 与 <see cref="Tracks"/> 一一对应的条目对象（1.41.0）。
-        /// <para>网络流 / 光盘保留 m3u 的 <c>#EXTINF</c> 标题；本地文件仍按文件名显示。</para>
+        /// <para>网络流 / 光盘保留 m3u 的标题与可选的独立歌手；本地文件仍按文件名显示。</para>
         /// </summary>
         internal List<PlaylistItem> Items { get; } = new List<PlaylistItem>();
 

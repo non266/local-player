@@ -30,6 +30,10 @@ namespace SmokeTest
             var previousPlaylist = settings.LastPlaylist;
             var previousIndex = settings.LastPlaylistIndex;
             var previousRestore = settings.RestoreLastPlaylist;
+            var snapshotStore = new 播放器.Core.SessionSnapshotStore(AppSettings.SettingsDirectory);
+            var originalSnapshot = File.Exists(snapshotStore.LastFilePath)
+                ? File.ReadAllBytes(snapshotStore.LastFilePath)
+                : null;
 
             try
             {
@@ -40,6 +44,28 @@ namespace SmokeTest
                 // 那个开关默认是关的（默认打开程序 = 空列表），不显式打开的话这里什么都验不到。
                 settings.RestoreLastPlaylist = true;
                 settings.Save();
+
+                // 自动恢复的范围仍由设置决定；它只借用“路径与当前项确实一致”的快照元数据。
+                if (!snapshotStore.TrySaveLast(
+                        new 播放器.Core.SessionSnapshot
+                        {
+                            Paths = new List<string> { existing, missing, stream },
+                            CurrentIndex = -1,
+                            ItemMetadata = new List<播放器.Core.SessionItemMetadata>
+                            {
+                                new 播放器.Core.SessionItemMetadata
+                                {
+                                    Index = 2,
+                                    Title = "启动标题",
+                                    Artist = "启动歌手"
+                                }
+                            }
+                        },
+                        out var snapshotError))
+                {
+                    Log(6, "启动恢复检查：准备匹配的会话快照失败（" + snapshotError + "）");
+                    return false;
+                }
 
                 using (var form = new 播放器.MainForm(Array.Empty<string>()))
                 {
@@ -85,6 +111,14 @@ namespace SmokeTest
                         return false;
                     }
 
+                    if (streamItem.Title != "启动标题" || streamItem.Artist != "启动歌手" ||
+                        streamItem.DisplayName != "启动标题 - 启动歌手")
+                    {
+                        Log(6, "启动恢复检查：同一份会话快照里的标题 / 歌手没有被自动恢复（得到「"
+                                + streamItem.DisplayName + "」）");
+                        return false;
+                    }
+
                     if (!ReadStatus(form).Contains("打不开", StringComparison.Ordinal))
                     {
                         Log(6, $"启动恢复检查：标出来了但状态栏没说（「{ReadStatus(form)}」）");
@@ -96,7 +130,8 @@ namespace SmokeTest
                 }
 
                 Log(6, "启动恢复检查正常：上次的列表原样恢复（含已经打不开的那条、不做同步磁盘查询），"
-                        + "打不开的由后台核对标出来并在状态栏说明，在的与网络串流都不误标");
+                        + "匹配快照的标题 / 歌手自动带出；打不开的由后台核对标出来并在状态栏说明，"
+                        + "在的与网络串流都不误标");
                 return true;
             }
             finally
@@ -108,6 +143,16 @@ namespace SmokeTest
                 restore.LastPlaylistIndex = previousIndex;
                 restore.RestoreLastPlaylist = previousRestore;
                 restore.Save();
+
+                if (originalSnapshot == null)
+                {
+                    if (File.Exists(snapshotStore.LastFilePath))
+                        File.Delete(snapshotStore.LastFilePath);
+                }
+                else
+                {
+                    File.WriteAllBytes(snapshotStore.LastFilePath, originalSnapshot);
+                }
 
                 TryDeleteDirectory(root);
             }

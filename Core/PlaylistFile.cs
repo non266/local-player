@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace 播放器.Core
 {
@@ -14,13 +16,30 @@ namespace 播放器.Core
         private const string Header = "#EXTM3U";
 
         /// <summary>
-        /// 读出来的一条：路径 + 它前面 <c>#EXTINF</c> 里的标题（没有标题时是 <c>null</c>）。
+        /// 紧跟在 <c>#EXTINF</c> 后、只让本程序读取的结构化标题 / 歌手。
+        /// 其他播放器与旧版本会把它当普通注释跳过，仍按 <c>#EXTINF</c> 的组合标题显示。
+        /// </summary>
+        private const string MetadataPrefix = "#PLAYER-META:";
+
+        private const int MaximumMetadataLineLength = 8192;
+        private const int MaximumMetadataTitleLength = 512;
+        private const int MaximumMetadataArtistLength = 256;
+
+        private static readonly JsonSerializerOptions MetadataJsonOptions = new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
+        /// <summary>
+        /// 读出来的一条：路径、标题与可选的独立歌手。
         /// <para>
+        /// <see cref="Title"/> 在读到本程序写的结构化字段时是原始曲名，此时 <see cref="Artist"/>
+        /// 单独保存；旧歌单只有 <c>#EXTINF</c> 时，标题仍是那串完整的显示文字，歌手为空。
         /// 标题只对网络流 / 光盘这类"没有文件名可看"的条目有用；本地文件仍按文件名显示，
-        /// 避免旧歌单里的标题盖住文件改名后的新名字。
+        /// 避免旧歌单里的标题盖住文件改名后的新名字。绝不从旧组合标题猜歌手。
         /// </para>
         /// </summary>
-        internal readonly record struct Entry(string Path, string? Title);
+        internal readonly record struct Entry(string Path, string? Title, string? Artist = null);
 
         /// <summary>把播放列表保存为 m3u/m3u8 文件。</summary>
         public static void Save(string filePath, IReadOnlyList<PlaylistItem> items)
@@ -52,12 +71,14 @@ namespace 播放器.Core
                 if (item.IsLocation)
                 {
                     builder.AppendLine("#EXTINF:-1," + item.DisplayName);
+                    AppendMetadata(builder, item);
                     builder.AppendLine(item.FilePath);
                     continue;
                 }
 
                 var seconds = item.Duration.HasValue ? (int)item.Duration.Value.TotalSeconds : -1;
                 builder.AppendLine($"#EXTINF:{seconds},{item.DisplayName}");
+                AppendMetadata(builder, item);
 
                 // 同盘/同目录下写入相对路径，便于整个文件夹一起搬移。
                 var path = item.FilePath;
@@ -81,6 +102,21 @@ namespace 播放器.Core
         }
 
         /// <summary>
+        /// 只在标题与歌手确实分开存在时写扩展行；旧版本不认这行也能从 <c>#EXTINF</c>
+        /// 读出原来的组合显示文字。JSON 字符串会把引号、反斜杠与换行安全地包在一行里。
+        /// </summary>
+        private static void AppendMetadata(StringBuilder builder, PlaylistItem item)
+        {
+            var title = NormalizeMetadataText(item.Title, MaximumMetadataTitleLength);
+            var artist = NormalizeMetadataText(item.Artist, MaximumMetadataArtistLength);
+
+            if (title.Length == 0 || artist.Length == 0) return;
+
+            var json = JsonSerializer.Serialize(new { title, artist }, MetadataJsonOptions);
+            builder.AppendLine(MetadataPrefix + json);
+        }
+
+        /// <summary>
         /// 读取 m3u/m3u8 文件里的<b>全部</b>条目（相对路径已解析为绝对路径），
         /// <b>不检查文件是否还在</b>。
         /// <para>
@@ -92,7 +128,7 @@ namespace 播放器.Core
             ReadEntries(filePath).Select(entry => entry.Path).ToList();
 
         /// <summary>
-        /// 读全部条目，保留 <c>#EXTINF</c> 里的标题（1.41.0）。
+        /// 读全部条目，保留 <c>#EXTINF</c> 里的标题（1.41.0）与可选的独立歌手（1.54.0）。
         /// 相对路径已解析为绝对路径，但不检查文件是否还在。
         /// </summary>
         internal static List<Entry> ReadEntries(string filePath)
@@ -117,6 +153,8 @@ namespace 播放器.Core
             }
 
             string? pendingTitle = null;
+            string? pendingArtist = null;
+            var metadataSeen = false;
 
             foreach (var raw in lines)
             {
@@ -126,15 +164,33 @@ namespace 播放器.Core
                 if (line.StartsWith("#", StringComparison.Ordinal))
                 {
                     if (line.StartsWith("#EXTINF", StringComparison.OrdinalIgnoreCase))
+                    {
                         pendingTitle = ParseTitle(line);
+                        pendingArtist = null;
+                        metadataSeen = false;
+                    }
+                    else if (!metadataSeen &&
+                             pendingTitle != null &&
+                             line.StartsWith(MetadataPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        metadataSeen = true;
+
+                        if (TryReadMetadata(line, out var title, out var artist))
+                        {
+                            pendingTitle = title;
+                            pendingArtist = artist;
+                        }
+                    }
 
                     continue;
                 }
 
                 if (MediaFormats.IsLocationUri(line))
                 {
-                    result.Add(new Entry(line, pendingTitle));
+                    result.Add(new Entry(line, pendingTitle, pendingArtist));
                     pendingTitle = null;
+                    pendingArtist = null;
+                    metadataSeen = false;
                     continue;
                 }
 
@@ -150,11 +206,15 @@ namespace 播放器.Core
                     // 非法字符、超长路径等等：这一行解析不出来就跳过，
                     // 不要让整个歌单因为一行坏数据全部读不出来。
                     pendingTitle = null;
+                    pendingArtist = null;
+                    metadataSeen = false;
                     continue;
                 }
 
-                result.Add(new Entry(path, pendingTitle));
+                result.Add(new Entry(path, pendingTitle, pendingArtist));
                 pendingTitle = null;
+                pendingArtist = null;
+                metadataSeen = false;
             }
 
             return result;
@@ -178,6 +238,70 @@ namespace 播放器.Core
             var title = line.Substring(comma + 1).Trim();
 
             return title.Length == 0 ? null : title;
+        }
+
+        /// <summary>
+        /// 解析本程序写的单行 JSON。只接受对象里的字符串 title / artist；未知字段忽略，
+        /// 缺标题、类型不对、超长或坏 JSON 都返回 false，调用方继续用 <c>#EXTINF</c> 标题。
+        /// </summary>
+        private static bool TryReadMetadata(string line, out string? title, out string? artist)
+        {
+            title = null;
+            artist = null;
+
+            if (line.Length > MaximumMetadataLineLength) return false;
+
+            var payload = line.Substring(MetadataPrefix.Length).Trim();
+            if (payload.Length == 0 || payload[0] != '{') return false;
+
+            try
+            {
+                using var document = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = 4 });
+                var root = document.RootElement;
+
+                if (root.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty("title", out var titleElement) ||
+                    titleElement.ValueKind != JsonValueKind.String)
+                    return false;
+
+                var rawArtist = string.Empty;
+
+                if (root.TryGetProperty("artist", out var artistElement))
+                {
+                    if (artistElement.ValueKind != JsonValueKind.String) return false;
+                    rawArtist = artistElement.GetString() ?? string.Empty;
+                }
+
+                var cleanTitle = NormalizeMetadataText(
+                    titleElement.GetString(), MaximumMetadataTitleLength);
+
+                if (cleanTitle.Length == 0) return false;
+
+                title = cleanTitle;
+                artist = NormalizeMetadataText(rawArtist, MaximumMetadataArtistLength);
+                return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>把元数据规整成单行显示文本，长度口径与会话快照一致。</summary>
+        private static string NormalizeMetadataText(string? text, int maximumLength)
+        {
+            var source = (text ?? string.Empty).Trim();
+            if (source.Length == 0) return string.Empty;
+
+            var builder = new StringBuilder(source.Length);
+
+            foreach (var character in source)
+                builder.Append(char.IsControl(character) ? ' ' : character);
+
+            var value = builder.ToString().Trim();
+            if (value.Length > maximumLength) value = value[..maximumLength].TrimEnd();
+
+            return value;
         }
 
         /// <summary>相对路径的第一段是不是 <c>..</c>（真正的目录穿越）。</summary>

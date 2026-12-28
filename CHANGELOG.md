@@ -74,6 +74,19 @@
   `dotnet list 播放器.csproj package --vulnerable --include-transitive`：当前源下没有
   易受攻击的包。
 
+### 发行（2026-12-28）
+
+- 标签 `v1.54.0`（annotated tag 对象 `5ab3f4594dd152b4851635465af065952b7da33f`）→ 提交
+  `e74e4f1fecc796e7bcbb5d8a3576ddbf33821427`（实现提交 `3edb2f3`）；`main` 与标签已推送。
+  Release <https://github.com/non266/local-player/releases/tag/v1.54.0> id `500825280`，
+  **Latest**、非 draft / 非 prerelease；`published_at` `2026-12-28T12:13:10Z`（本地
+  20:13:10）；标题「1.54.0：Meting 标题与歌手持久化」。
+- 服务端 `digest` 与本地 SHA256 一致：portable asset id `958270719`、setup asset id
+  `958270716`；大小 100,293,797 / 62,353,868，state 都是 `uploaded`。只上传上述 ASCII 名
+  两个资产。匿名 Range 两者均 **206** / 2048 B，`Content-Range` 总大小正确；远端首 2048 字节
+  SHA256 与本地一致（portable `6CB1742F…DB24`、setup `1698E725…8522`）；
+  `gh api repos/non266/local-player/releases/latest` 为 `v1.54.0`。
+
 ## [1.53.0] - 2026-12-27
 
 > 跨文件播放书签库：不播放也能整理全部文件的书签，搜索、排序、改备注、多选删除。详情见

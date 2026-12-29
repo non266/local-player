@@ -60,6 +60,8 @@ namespace 播放器
             ApplyThemeToFloatingWindows();
             // 桌面歌词的"跟随主题"配色取自强调色，同样要更新
             _desktopLyrics?.SetPalette(p);
+            // 自定义主色不变，但“跟随主题”的文字色与自动已唱色要按新强调色重新解析
+            ApplyDesktopLyricsOptions();
             // 视频区
             videoView.BackColor = p.VideoBack;
             lblPlaceholder.BackColor = p.VideoBack;

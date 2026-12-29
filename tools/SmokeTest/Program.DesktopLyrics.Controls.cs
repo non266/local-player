@@ -360,6 +360,20 @@ namespace SmokeTest
                 return false;
             }
 
+            if (FindMenuItem(items, "卡拉 OK 染色（逐字优先，只有整行时间时整行扫过）") == null ||
+                FindMenuItem(items, "始终显示底板") == null)
+            {
+                Log(15, "桌面歌词检查：托盘子菜单里缺少卡拉 OK / 始终显示底板开关");
+                return false;
+            }
+
+            var trayColors = FindMenuItem(items, "文字颜色");
+            if (trayColors == null || FindMenuItem(trayColors.DropDownItems, "自定义颜色…") == null)
+            {
+                Log(15, "桌面歌词检查：托盘的「文字颜色」里缺少「自定义颜色…」");
+                return false;
+            }
+
             // ---- 托盘还得有最基本的播放控制与「歌词偏移」----
             // 和上面同一个理由：桌面歌词锁定之后托盘是唯一的出口，
             // 而"歌词慢半拍"这种事恰恰就是缩在托盘里看片时最想调的。

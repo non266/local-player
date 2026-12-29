@@ -343,6 +343,33 @@ namespace 播放器.Core
         /// <summary>桌面歌词的文字配色。</summary>
         public DesktopLyricsColor DesktopLyricsColor { get; set; } = DesktopLyricsColor.Theme;
 
+        /// <summary>主句的自定义颜色（规范化的 <c>#RRGGBB</c>）；空表示按 <see cref="DesktopLyricsColor"/>。</summary>
+        public string DesktopLyricsCustomColor { get; set; } = string.Empty;
+
+        /// <summary>底板模式：<c>hover</c>（默认，悬停才显示）或 <c>always</c>（始终显示）。</summary>
+        public string DesktopLyricsPlateMode { get; set; } = DesktopLyricsDefaults.PlateHover;
+
+        /// <summary>桌面歌词底板的不透明度（百分比），0~100。</summary>
+        public int DesktopLyricsPlateOpacity { get; set; } = DesktopLyricsDefaults.PlateOpacity;
+
+        /// <summary>第二行颜色：<c>follow</c>（跟随主句）或 <c>#RRGGBB</c>。</summary>
+        public string DesktopLyricsNextColor { get; set; } = DesktopLyricsDefaults.FollowMainColor;
+
+        /// <summary>第二行字号相对主句的百分比，40~100。</summary>
+        public int DesktopLyricsNextFontPercent { get; set; } = DesktopLyricsDefaults.NextFontPercent;
+
+        /// <summary>主副行之间（以及文字与控制条之间）的间距，设计像素 0~24。</summary>
+        public int DesktopLyricsLineGap { get; set; } = DesktopLyricsDefaults.LineGap;
+
+        /// <summary>文字描边半径，设计像素 1~4（不允许 0，保持无底板时可读）。</summary>
+        public int DesktopLyricsOutlineWidth { get; set; } = DesktopLyricsDefaults.OutlineWidth;
+
+        /// <summary>是否开启卡拉 OK 扫色（逐字优先，只有整行时间时整行近似）。</summary>
+        public bool DesktopLyricsKaraoke { get; set; } = DesktopLyricsDefaults.Karaoke;
+
+        /// <summary>已唱颜色：<c>auto</c> 或 <c>#RRGGBB</c>。</summary>
+        public string DesktopLyricsKaraokeColor { get; set; } = DesktopLyricsDefaults.AutoKaraokeColor;
+
         /// <summary>
         /// 歌词字体族；空表示用内置默认字体。
         /// <para>侧栏歌词页与桌面歌词共用这一项——用户心里的"歌词"就是一处设置。</para>

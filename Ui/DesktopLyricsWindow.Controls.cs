@@ -100,7 +100,7 @@ namespace 播放器.Ui
         }
 
         /// <summary>控制条此刻该占的高度；不显示或锁定时是 0（窗口会跟着变矮）。</summary>
-        private int ControlsTotalHeight => ControlsVisible ? LineGap + ControlSize : 0;
+        private int ControlsTotalHeight => ControlsVisible ? LineGapPx + ControlSize : 0;
 
         /// <summary>控制条需要的最小宽度（窗口太窄时把它撑开，免得按钮被裁掉）。</summary>
         private int ControlsTotalWidth =>
@@ -112,7 +112,7 @@ namespace 播放器.Ui
         private int ControlGap => Scaled(10);
 
         /// <summary>两行文字加起来的高度（控制条跟在它下面）。</summary>
-        private float ContentHeight => _currentHeight + (_hasNext ? LineGap + _nextHeight : 0);
+        private float ContentHeight => _currentHeight + (_hasNext ? LineGapPx + _nextHeight : 0);
 
         /// <summary>
         /// 文字底部的 y 坐标（含上内边距）。
@@ -132,7 +132,7 @@ namespace 播放器.Ui
                 if (!ControlsVisible) return bounds;
 
                 var left = (ClientSize.Width - ControlsTotalWidth) / 2;
-                var top = (int)Math.Ceiling(PaddingY + ContentHeight + LineGap);
+                var top = (int)Math.Ceiling(PaddingY + ContentHeight + LineGapPx);
 
                 for (var i = 0; i < LyricsControlCount; i++)
                 {

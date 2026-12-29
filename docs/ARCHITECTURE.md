@@ -16,16 +16,17 @@
 `MainForm.Bookmarks` 与既有书签测试；新增第 39 个运行步骤 / 第 44 项检查（全量 39 个运行步骤 /
 44 项检查），详情见 §72。1.52.0 的 `PlaybackBookmarks` / 两个书签窗口与第 38 步见 §71。1.51.0 的随机轨迹与按文件记速 / 外挂字幕见 §70。1.50.0 的两个产品 partial 见 §69，
 1.49.0 的三个产品文件与三个测试分部见 §68。
+1.55.0 的桌面歌词外观增强与逐字卡拉 OK 见 §74。
 
 | 位置 | 规模 |
 | --- | --- |
-| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 78,821 行 / **273 个文件** |
-| `Core/` | 29,268 行 / 125 个文件 |
-| `Ui/` | 29,016 行 / 94 个文件 |
-| `MainForm*` 这一族 partial | 20,460 行 / **53 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
-| `tools/SmokeTest/` | 51,219 行 / 139 个文件 |
+| 主程序（`播放器.csproj` 编译的全部 `.cs`） | 80,730 行 / **276 个文件** |
+| `Core/` | 29,902 行 / 127 个文件 |
+| `Ui/` | 30,102 行 / 95 个文件 |
+| `MainForm*` 这一族 partial | 20,649 行 / **53 个文件**（字段数不再逐个数：1.12.0 把窗口状态、播放序列、历史、排序 / 筛选都搬出了 MainForm） |
+| `tools/SmokeTest/` | 52,412 行 / 141 个文件 |
 
-> 数字最后一次量是在 **2026-12-28（1.54.0：Meting 标题与歌手持久化）**。
+> 数字最后一次量是在 **2026-12-29（1.55.0：桌面歌词外观增强与逐字卡拉 OK）**。
 >
 > 1.49.0 那一版的记录（2026-12-22：重新定位后的记忆迁移、Meting 收藏整理与会话恢复二期）：
 > 新增三个产品文件与三个测试分部，详情见 §68。
@@ -3105,3 +3106,99 @@ ThumbnailQueue（专用线程）
   [1.54.0计划.md](1.54.0计划.md) §6~§7。
   标签 `v1.54.0` → `e74e4f1`；GitHub Release id `500825280`（Latest），两个资产的服务端
   digest 与本地一致、匿名 Range 均 206 / 2048 B。
+
+## 74. 桌面歌词外观增强与逐字卡拉 OK（1.55.0）
+
+### 74.1 歌词模型：增强 LRC 的词时间
+
+- `Core/Lyrics.cs` 新增 `LyricWord { Start, End, Text }` 与 `LyricLine.Words`（不可变、默认空）。
+  增强 LRC 行内 `<mm:ss.xx>` 与行首时间同一套数字语法；`Text` 只留可见文字，`<` 后不是合法
+  时间的文字原样保留。标签后的文字属于该标签，第一个标签前的非空文字以行开始时间起算；
+  尾随 / 中间空标签是前一段的明确结束，不产生空词。
+- 末段 `End` 依次取下一词 `Start`、明确结束标签、下一组不同时间的行；都没有时 `End = Start`，
+  不编造时长。标签时间倒退、多行首时间戳（同一行要挂多个位置）仍清理标签文字但不启用词时间；
+  这些行走整行口径。双语同时间戳分组、`CompanionOf` / `NextGroupStart` 语义不变。
+- `[offset:]` 与 `Shifted(ms)` 同时平移行与词、压到行首且保持非递减；`ToLrcText()` 重新输出
+  行内时间与末段结束标签，在线缓存文本往返仍保留词时间（缓存文件结构未改）。
+- 新增 `Core/LyricsKaraoke.cs`：`FillAt(document, lineIndex, position)` 返回已唱到第几个字符
+  （double，整数部分为整字、小数部分为字内进度）；有词时间用词，没有时用本句开始到下一组
+  开始的整行近似，没有下一组 / 没有可见文字 / 未到本句返回 `null`。纯函数不依赖界面或计时器。
+
+### 74.2 外观设置、快照与对话框
+
+- 新增 9 个设置：`DesktopLyricsCustomColor`（空或 `#RRGGBB`）、`DesktopLyricsNextColor`
+  （`follow` 或 `#RRGGBB`）、`DesktopLyricsNextFontPercent`（40~100，默认 62）、
+  `DesktopLyricsLineGap`（0~24，默认 6）、`DesktopLyricsOutlineWidth`（1~4，默认 2）、
+  `DesktopLyricsPlateMode`（`hover` / `always`）、`DesktopLyricsPlateOpacity`（0~100，默认 80）、
+  `DesktopLyricsKaraoke`（默认 true）、`DesktopLyricsKaraokeColor`（`auto` 或 `#RRGGBB`）。
+  原有 `DesktopLyricsColor` 枚举不改，旧版本仍按它读设置；全部新字段归「歌词与桌面歌词」组，
+  设置 7 组 / **107 项**。命令仍 37 条 / 38 个默认键。
+- `Core/DesktopLyricsAppearance` 是可克隆的外观快照（含原有字号、浓度、预设色），负责规范化与
+  FromSettings / ApplyTo；`Core/DesktopLyricsColors` 新增 `#RRGGBB` 规范化、预设 / 自动已唱色
+  选择（主题强调色 / 白 / 黑中取与主色 RGB 分量差之和 ≥160 的第一个）。对话框预览与正式应用
+  共用 `MainForm.ApplyDesktopLyricsAppearance`，颜色解析只在主窗体做一次。
+- `Ui/DesktopLyricsAppearanceDialog` 为内容可滚动的面板：6 个 `FlatSlider`（字号 / 浓度 /
+  第二行比例 / 行距 / 描边 / 底板浓度）、3 组颜色（ComboBox 预设 + `ColorDialog` 自定义）、
+  卡拉 OK 与常驻底板两个 CheckBox；底部恢复默认 / 确定 / 取消在滚动区外。
+  拖动只回调快照并 `PreviewDesktopLyricsAppearance`，**不碰设置**；确定走
+  `CommitDesktopLyricsAppearance` 写回，取消走 `CancelDesktopLyricsAppearancePreview`
+  按原设置重推真实窗口（`EditDesktopLyricsAppearance` 同样只收集最后一份快照）。
+- 菜单三套宿主（视图子菜单 / 桌面歌词右键 / 托盘）共用 `BuildDesktopLyricsOptions`，新增
+  「卡拉 OK 染色」「始终显示底板」勾选项与颜色子菜单的「自定义颜色…」；刷新时自定义与预设
+  互斥。原有颜色预设清空自定义、板式 / 扫色勾选走 `SyncDesktopLyricsChecks`。
+
+### 74.3 窗口：底板、独立配色与卡拉 OK 绘制
+
+- `DesktopLyricsWindow` 新增属性：`CustomTextColor`（null 回预设）、`NextLineColor`（null 跟随
+  主句）、`NextFontPercent`、`LineGapDesign`、`OutlineWidthDesign`、`PlateAlways`、
+  `PlateOpacityPercent`、`Karaoke`、`KaraokeColor`；全部仍由主窗体从设置推入，窗口不管持久化。
+  默认悬停底板沿用原行为；`always` 在空闲与锁定时都画（锁定只去掉文字 / 控件的命中，不隐藏
+  外观），悬停 / 拖动时加亮最多 12 个百分点，已 100% 时用 1 px 圆角描边提示。
+- `Ui/DesktopLyricsWindow.Karaoke.cs`：卡拉 OK 开启时当前主句按字素簇 / 拉丁词边界拆视觉行
+  （CJK 每字素可断、超宽单词退到逐字素），宽度上限沿用工作区 90%，用与绘制相同的字体 /
+  格式量宽，行首空白丢弃但每行保存原始 UTF-16 区间。未开启时 `_mainRows = null`，继续旧
+  `Measure + DrawString` 路径，避免无扫色时的排版漂移。
+- `Render` 先画静态层（底板 / 描边 / 主句未唱主色 / 第二行 / 控制条）并保存 `_staticFrame`；
+  随后在 `_surface` 上按 `FillAt` 的字符进度逐行裁切已唱区域，用已唱色重画同一行。裁切是对
+  已排好的整行做水平裁切，不拆字形；行内进度按字素簇宽度插值，不拆代理对。第二行 / 译文、
+  控制条不参与扫色。关闭卡拉 OK 时释放静态层并走原 `Render`，不创建 `_staticFrame`。
+- `UpdatePosition` 在句子没变时只调用 `UpdateKaraokeFrame`：进度变化才复制静态层、重画覆盖、
+  `Push`；激活状态变化（或内容 / 外观 / 悬停 / 播放图标变化）才整帧 `Render`。`_karaokeActive`
+  只在 `Karaoke` 开、有时间轴、当前句有可见文字且 `FillAt` 非空时为真。
+- 尺寸仍走 `ApplyContent`：卡拉 OK 开启时主句高度 / 宽度来自视觉行之和，其余沿用原测量；
+  隐藏控制条 / 锁定 / 换句 / DPI 变化都让静态层与行布局一起重建，`Dispose` 释放静态层。
+
+### 74.4 主窗体刷新与边界
+
+- `MainForm.DesktopLyrics` 新增 33 ms 的 `_desktopLyricsFrameTimer`（主窗体唯一新增计时器）。
+  `ShouldRunDesktopLyricsKaraoke(visible, karaokeEnabled, hasMedia, playing, hasActiveFrame)`
+  决定启停；`SyncDesktopLyricsKaraokeTimer` 在应用外观、播放状态同步、显示 / 隐藏窗口与点击
+  控制条后重新核对。每帧直接读 `_engine.Time` 推给窗口，不靠墙钟外推；倍速、暂停、拖动进度
+  都与真实引擎时间对齐。
+- 计时器只在五种条件同时成立时运行；关闭卡拉 OK、隐藏桌面歌词、暂停 / 停止、当前句没有
+  可扫进度、没有媒体时立即停表。桌面歌词隐藏时主界面的 200 ms `_uiTimer` 不变；侧栏、音频
+  卡片、SMTC 不参与扫色。锁定不停止扫色。
+- 精确词时间只来自增强 LRC（本地 `.lrc`、内嵌文本或现有在线源恰好返回）；不新增歌词服务 /
+  网络请求 / 依赖。现有 Meting / LrcApi 一般仍只返回整行 LRC，标准 LRC 与 SYLT 使用整行
+  近似；不猜词边界、不补词时间；最后一句没有下一组时不扫。旧版本读到新格式在线缓存文本时
+  可能把行内时间标签当原文显示，属降级显示限制，不丢歌词；降级也不识别自定义色 / 扫色设置。
+
+### 74.5 测试、变异与验收
+
+- 第 9 项（标签与歌词）新增增强 LRC 解析 / 标签清理 / 倒序与多行首时间戳降级 / `[offset:]` /
+  `Shifted` / `ToLrcText` 往返 / 逐词、零时长、最后一句不编造 / 整行近似 / 颜色规范化与自动
+  已唱色区分；第 8 项新增 9 个设置往返；第 15 项新增外观快照预览 / 取消 / 确定、三套菜单同步、
+  6 滑块 / 3 组颜色 / 2 开关对话框、常驻底板 / 锁定 / 悬停加亮、自定义主副色、尺寸参数与
+  钳制、逐字推进 / 回拖 / 跨行 / 整行近似 / 第二行不扫 / 最后一句不扫、静态层不随帧重建、
+  真实播放下帧计时器启停；第 32 项新增增强 LRC 在线缓存往返。
+- **18 条定向变异全部按预期变红并逐字节还原**（2026-12-29）：解析保留标签 / 不产生词、
+  末段忽略结束标签、`[offset:]` 不平移词、`ToLrcText` 不回写、自动已唱色可等于主色、关闭
+  卡拉 OK 的赋值仍打开、最后一句兜底仍扫、长句不折行（先在既有超长句宽度钳制断言变红）、
+  常驻底板不画、悬停模式空闲也画、自定义主色被忽略、第二行被涂已唱色、计时器判定不看暂停、
+  取消预览不恢复、逐帧重建静态层、预览改设置、新设置未归组、100% 常驻底板悬停描边不画。
+  完整命中句子见
+  [1.55.0计划.md](1.55.0计划.md) §5。
+- 最终验收（2026-12-29，修复 100% 底板悬停描边后）：全量 `release-check` **461 秒全绿**
+  （主工程 Debug / Release 与冒烟工程均 0 警告 0 错误，`docs-check` 绿）；全量冒烟
+  **422,362 ms，39 / 44 通过**，「Meting 在线音乐」**7,508 ms**。真实鼠标 / 高 DPI 人工观感
+  复核未做；本轮不打包 / 不发布。

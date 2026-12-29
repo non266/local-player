@@ -313,6 +313,7 @@ namespace 播放器.Ui
 
                 _surface?.Dispose();
                 _surface = null;
+                DisposeKaraokeCaches();
 
                 _measure?.Dispose();
                 _measure = null;

@@ -30,6 +30,8 @@ namespace 播放器.Ui
         {
             if (!IsHandleCreated) return;
 
+            PrepareKaraoke();
+
             var width = Math.Max(1, ClientSize.Width);
             var height = Math.Max(1, ClientSize.Height);
 
@@ -56,20 +58,31 @@ namespace 播放器.Ui
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
 
-                // 鼠标停在歌词上（或在拖它）时铺一块背景：不然只有一串悬空的字，
-                // 用户看不出"这块地方可以抓"。
-                if (_hovering || _dragging) DrawHoverBackground(g, width, height);
+                // 默认模式只在鼠标停上来（或在拖）时铺背景；选了“始终显示底板”后
+                // 平时也画，锁定时仍保留——那只是外观，不表示还能抓。
+                if (_plateAlways || _hovering || _dragging) DrawPlate(g, width, height);
 
                 var left = (float)PaddingX;
                 var boxWidth = Math.Max(1f, width - PaddingX * 2f);
                 var top = (float)PaddingY;
 
-                DrawOutlined(g, _currentText, MainFont, new RectangleF(left, top, boxWidth, _currentHeight + Slice));
+                if (_mainRows != null)
+                {
+                    DrawOutlinedRows(g, _mainRows, left, top, boxWidth);
+                }
+                else
+                {
+                    DrawOutlined(
+                        g, _currentText, MainFont,
+                        new RectangleF(left, top, boxWidth, _currentHeight + Slice), MainColor);
+                }
 
                 if (_hasNext)
                 {
-                    var nextTop = top + _currentHeight + LineGap;
-                    DrawOutlined(g, _nextText, NextFont, new RectangleF(left, nextTop, boxWidth, _nextHeight + Slice));
+                    var nextTop = top + _currentHeight + LineGapPx;
+                    DrawOutlined(
+                        g, _nextText, NextFont,
+                        new RectangleF(left, nextTop, boxWidth, _nextHeight + Slice), SecondaryColor);
                 }
 
                 // 控制条在文字下方（锁定或关掉时它自己不画，窗口也已经变矮了）
@@ -79,21 +92,67 @@ namespace 播放器.Ui
             _surface?.Dispose();
             _surface = surface;
 
+            if (_karaoke)
+            {
+                CacheStaticFrame(surface);
+            }
+            else
+            {
+                _staticFrame?.Dispose();
+                _staticFrame = null;
+            }
+
+            if (_karaokeActive)
+            {
+                using var overlay = Graphics.FromImage(surface);
+                overlay.TextRenderingHint = TextRenderingHint.AntiAlias;
+                DrawKaraokeOverlay(overlay);
+            }
+
             Push();
         }
 
-        /// <summary>鼠标停上来时铺的那块背景。</summary>
-        private void DrawHoverBackground(Graphics g, int width, int height)
+        /// <summary>铺底板：平时（始终模式）/ 悬停 / 拖动时的浓度由设置与状态决定。</summary>
+        private void DrawPlate(Graphics g, int width, int height)
         {
             var bounds = new RectangleF(0.5f, 0.5f, width - 1f, height - 1f);
+            var alpha = (int)Math.Round(_plateOpacityPercent * 255 / 100.0);
+            var drawHoverRing = false;
 
             using var path = GdiHelpers.RoundedRect(bounds, Scaled(8));
-            using var brush = new SolidBrush(HoverBackColor);
-            g.FillPath(brush, path);
+
+            if (_plateAlways)
+            {
+                // 常驻底板已经是一块可抓的卡片；悬停时再加一点亮（或到顶后加描边）作为“能抓”的提示。
+                if (_hovering || _dragging)
+                {
+                    if (alpha < 255)
+                    {
+                        alpha = Math.Min(255, alpha + 31);
+                    }
+                    else
+                    {
+                        drawHoverRing = true;
+                    }
+                }
+            }
+
+            if (alpha > 0)
+            {
+                using var brush = new SolidBrush(Color.FromArgb(alpha, 0x12, 0x12, 0x18));
+                g.FillPath(brush, path);
+            }
+
+            // 描边必须画在填充之后：100% 底板完全不透明，先画会被它整块盖住。
+            if (drawHoverRing)
+            {
+                using var ring = new Pen(Color.FromArgb(160, MainColor), Math.Max(1, Scaled(1)));
+                g.DrawPath(ring, path);
+            }
         }
 
         /// <summary>先按一圈深色描边，再把正文盖上去。</summary>
-        private void DrawOutlined(Graphics g, string text, Font font, RectangleF box)
+        private void DrawOutlined(Graphics g, string text, Font font, RectangleF box, Color color)
         {
             if (string.IsNullOrEmpty(text)) return;
 
@@ -115,7 +174,7 @@ namespace 播放器.Ui
                 }
             }
 
-            using var brush = new SolidBrush(MainColor);
+            using var brush = new SolidBrush(color);
             g.DrawString(text, font, brush, box, _format);
         }
 

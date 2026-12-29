@@ -27,9 +27,6 @@ namespace 播放器.Ui
     /// </summary>
     internal sealed partial class DesktopLyricsWindow : Form
     {
-        /// <summary>下一句相对主句的字号比例。</summary>
-        private const float NextLineRatio = 0.62f;
-
         /// <summary>取景框最多占工作区宽度的多少。</summary>
         private const double MaximumWidthRatio = 0.9;
 
@@ -88,6 +85,24 @@ namespace 播放器.Ui
         private bool _secondLineIsTranslation = true;
         private DesktopLyricsColor _colorChoice = DesktopLyricsColor.Theme;
         private Color _themeAccent = Color.FromArgb(0x4C, 0xC2, 0xFF);
+
+        // ---- 外观增强（1.55.0）------------------------------------------------
+
+        /// <summary>主句自定义颜色；null 表示按 <see cref="_colorChoice"/> 的预设。</summary>
+        private Color? _customTextColor;
+
+        /// <summary>第二行独立颜色；null 表示跟随主句。</summary>
+        private Color? _nextLineColor;
+
+        /// <summary>已唱部分的颜色（主窗体按“自动”或自定义解析后推来）。</summary>
+        private Color _karaokeColor = Color.White;
+
+        private bool _karaoke;
+        private bool _plateAlways;
+        private int _plateOpacityPercent = DesktopLyricsDefaults.PlateOpacity;
+        private int _nextFontPercent = DesktopLyricsDefaults.NextFontPercent;
+        private int _lineGapDesign = DesktopLyricsDefaults.LineGap;
+        private int _outlineWidthDesign = DesktopLyricsDefaults.OutlineWidth;
 
         /// <summary>正在显示的那张 32 位 ARGB 位图（透明背景就靠它）。</summary>
         private Bitmap? _surface;
@@ -276,6 +291,139 @@ namespace 播放器.Ui
             }
         }
 
+        /// <summary>主句自定义颜色；null 回到预设配色。</summary>
+        public Color? CustomTextColor
+        {
+            get => _customTextColor;
+            set
+            {
+                var normalized = value.HasValue ? Color.FromArgb(255, value.Value) : (Color?)null;
+                if (_customTextColor == normalized) return;
+
+                _customTextColor = normalized;
+                Render();
+            }
+        }
+
+        /// <summary>第二行颜色；null 跟随主句。</summary>
+        public Color? NextLineColor
+        {
+            get => _nextLineColor;
+            set
+            {
+                var normalized = value.HasValue ? Color.FromArgb(255, value.Value) : (Color?)null;
+                if (_nextLineColor == normalized) return;
+
+                _nextLineColor = normalized;
+                Render();
+            }
+        }
+
+        /// <summary>已唱部分的颜色（不透明）。</summary>
+        public Color KaraokeColor
+        {
+            get => _karaokeColor;
+            set
+            {
+                var normalized = Color.FromArgb(255, value);
+                if (_karaokeColor == normalized) return;
+
+                _karaokeColor = normalized;
+                if (_karaoke) ApplyContent();
+            }
+        }
+
+        /// <summary>是否开启卡拉 OK 扫色。</summary>
+        public bool Karaoke
+        {
+            get => _karaoke;
+            set
+            {
+                if (_karaoke == value) return;
+
+                _karaoke = value;
+                ApplyContent();
+            }
+        }
+
+        /// <summary>底板是否始终显示（false = 只悬停/拖动时显示）。</summary>
+        public bool PlateAlways
+        {
+            get => _plateAlways;
+            set
+            {
+                if (_plateAlways == value) return;
+
+                _plateAlways = value;
+                Render();
+            }
+        }
+
+        /// <summary>底板不透明度（百分比，0~100）。</summary>
+        public int PlateOpacityPercent
+        {
+            get => _plateOpacityPercent;
+            set
+            {
+                var clamped = Math.Clamp(
+                    value, DesktopLyricsDefaults.MinimumPlateOpacity, DesktopLyricsDefaults.MaximumPlateOpacity);
+                if (_plateOpacityPercent == clamped) return;
+
+                _plateOpacityPercent = clamped;
+                Render();
+            }
+        }
+
+        /// <summary>第二行字号相对主句的百分比（40~100）。</summary>
+        public int NextFontPercent
+        {
+            get => _nextFontPercent;
+            set
+            {
+                var clamped = Math.Clamp(
+                    value,
+                    DesktopLyricsDefaults.MinimumNextFontPercent,
+                    DesktopLyricsDefaults.MaximumNextFontPercent);
+                if (_nextFontPercent == clamped) return;
+
+                _nextFontPercent = clamped;
+                DisposeFonts();
+                ApplyContent();
+            }
+        }
+
+        /// <summary>行间距（设计像素，按 DPI 缩放）。</summary>
+        public int LineGapDesign
+        {
+            get => _lineGapDesign;
+            set
+            {
+                var clamped = Math.Clamp(
+                    value, DesktopLyricsDefaults.MinimumLineGap, DesktopLyricsDefaults.MaximumLineGap);
+                if (_lineGapDesign == clamped) return;
+
+                _lineGapDesign = clamped;
+                ApplyContent();
+            }
+        }
+
+        /// <summary>描边半径（设计像素，按 DPI 缩放）。</summary>
+        public int OutlineWidthDesign
+        {
+            get => _outlineWidthDesign;
+            set
+            {
+                var clamped = Math.Clamp(
+                    value,
+                    DesktopLyricsDefaults.MinimumOutlineWidth,
+                    DesktopLyricsDefaults.MaximumOutlineWidth);
+                if (_outlineWidthDesign == clamped) return;
+
+                _outlineWidthDesign = clamped;
+                ApplyContent();
+            }
+        }
+
         /// <summary>当前正在显示的这一句（只读视图，冒烟测试据此断言换句）。</summary>
         public string CurrentText => _currentText;
 
@@ -319,7 +467,11 @@ namespace 播放器.Ui
             var before = _currentText + "\u0000" + (_hasNext ? _nextText : string.Empty);
             var after = BuildTexts();
 
-            if (before == after) return;
+            if (before == after)
+            {
+                UpdateKaraokeFrame();
+                return;
+            }
 
             ApplyContent();
         }

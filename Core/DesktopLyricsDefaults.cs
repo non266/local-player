@@ -27,5 +27,39 @@ namespace 播放器.Core
         public const int Opacity = 88;
 
         public const int OpacityStep = 5;
+
+        // ---- 外观增强（1.55.0）------------------------------------------------
+
+        /// <summary>底板：只在悬停 / 拖动时显示（默认，等同 1.54 及以前的行为）。</summary>
+        public const string PlateHover = "hover";
+
+        /// <summary>底板：桌面歌词显示期间始终显示（锁定时也保留）。</summary>
+        public const string PlateAlways = "always";
+
+        public const int PlateOpacity = 80;
+        public const int MinimumPlateOpacity = 0;
+        public const int MaximumPlateOpacity = 100;
+        public const int PlateOpacityStep = 5;
+
+        /// <summary>第二行颜色里“跟随主句”的存储值。</summary>
+        public const string FollowMainColor = "follow";
+
+        /// <summary>卡拉 OK 已唱颜色里“自动选一个能和主色区分的颜色”的存储值。</summary>
+        public const string AutoKaraokeColor = "auto";
+
+        public const int NextFontPercent = 62;
+        public const int MinimumNextFontPercent = 40;
+        public const int MaximumNextFontPercent = 100;
+        public const int NextFontPercentStep = 2;
+
+        public const int LineGap = 6;
+        public const int MinimumLineGap = 0;
+        public const int MaximumLineGap = 24;
+
+        public const int OutlineWidth = 2;
+        public const int MinimumOutlineWidth = 1;
+        public const int MaximumOutlineWidth = 4;
+
+        public const bool Karaoke = true;
     }
 }

@@ -449,6 +449,9 @@ namespace SmokeTest
             if (!CheckLyricsFont(form, window)) return false;
 
             Section("字体");
+            // ---- 1.55.0：外观增强与卡拉 OK 扫色 ----
+            if (!CheckDesktopLyricsAppearanceAndKaraoke(form, window, lyrics)) return false;
+            Section("外观增强与卡拉 OK");
             // ---- 关掉再开：复用同一个窗口，不是又造一个 ----
             SetMenuChecked(enable, false);
             PumpMessages(200);

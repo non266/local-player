@@ -100,6 +100,9 @@ namespace 播放器.Core
                 "DesktopLyricsEnabled", "DesktopLyricsFontSize", "DesktopLyricsOpacity",
                 "DesktopLyricsLocked", "DesktopLyricsShowNext", "DesktopLyricsShowTranslation",
                 "DesktopLyricsShowControls", "DesktopLyricsColor",
+                "DesktopLyricsCustomColor", "DesktopLyricsPlateMode", "DesktopLyricsPlateOpacity",
+                "DesktopLyricsNextColor", "DesktopLyricsNextFontPercent", "DesktopLyricsLineGap",
+                "DesktopLyricsOutlineWidth", "DesktopLyricsKaraoke", "DesktopLyricsKaraokeColor",
                 "OnlineLookup", "LrcApiBaseUrl", "LrcApiToken", "MetingBaseUrl"
             },
             [SettingsSection.Output] = new[]

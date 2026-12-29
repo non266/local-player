@@ -37,7 +37,16 @@ namespace SmokeTest
                     OnlineLookup = true,
                     LrcApiBaseUrl = "http://127.0.0.1:28883/",
                     LrcApiToken = "  smoke-token  ",
-                    MetingBaseUrl = "https://api.injahow.cn/meting/?token=a%2Fb%2Bc"
+                    MetingBaseUrl = "https://api.injahow.cn/meting/?token=a%2Fb%2Bc",
+                    DesktopLyricsCustomColor = "#12ABCD",
+                    DesktopLyricsPlateMode = DesktopLyricsDefaults.PlateAlways,
+                    DesktopLyricsPlateOpacity = 35,
+                    DesktopLyricsNextColor = "#9ABCDE",
+                    DesktopLyricsNextFontPercent = 80,
+                    DesktopLyricsLineGap = 0,
+                    DesktopLyricsOutlineWidth = 4,
+                    DesktopLyricsKaraoke = false,
+                    DesktopLyricsKaraokeColor = "#112233"
                 };
 
                 source.SaveTo(file);
@@ -70,6 +79,16 @@ namespace SmokeTest
                 if (loaded.LrcApiToken != "smoke-token") problems.Add("LrcApiToken");
                 if (loaded.MetingBaseUrl != "https://api.injahow.cn/meting?token=a%2Fb%2Bc")
                     problems.Add("MetingBaseUrl");
+
+                if (loaded.DesktopLyricsCustomColor != "#12ABCD") problems.Add("DesktopLyricsCustomColor");
+                if (loaded.DesktopLyricsPlateMode != DesktopLyricsDefaults.PlateAlways) problems.Add("DesktopLyricsPlateMode");
+                if (loaded.DesktopLyricsPlateOpacity != 35) problems.Add("DesktopLyricsPlateOpacity");
+                if (loaded.DesktopLyricsNextColor != "#9ABCDE") problems.Add("DesktopLyricsNextColor");
+                if (loaded.DesktopLyricsNextFontPercent != 80) problems.Add("DesktopLyricsNextFontPercent");
+                if (loaded.DesktopLyricsLineGap != 0) problems.Add("DesktopLyricsLineGap");
+                if (loaded.DesktopLyricsOutlineWidth != 4) problems.Add("DesktopLyricsOutlineWidth");
+                if (loaded.DesktopLyricsKaraoke) problems.Add("DesktopLyricsKaraoke");
+                if (loaded.DesktopLyricsKaraokeColor != "#112233") problems.Add("DesktopLyricsKaraokeColor");
 
                 if (problems.Count > 0)
                 {

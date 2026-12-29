@@ -60,6 +60,8 @@ namespace SmokeTest
 
                     if (!CheckDesktopLyrics(form, lyrics)) return false;
 
+                    if (!CheckDesktopLyricsFrameTimer(form)) return false;
+
                     Journal($"第15步分段：桌面歌词各项检查 {sectionClock.ElapsedMilliseconds} ms");
                     sectionClock.Restart();
 
@@ -359,22 +361,15 @@ namespace SmokeTest
         }
 
         /// <summary>
-        /// 外观对话框：字号 / 浓度两个滑块 + 实时推给歌词窗口。
-        /// <para>
-        /// 重点是"边拖边改"这条线：以前只能一级一级点菜单（字号 12~96 每次 2 磅，
-        /// 从 30 调到 60 要按 15 次），现在拖一下就该立刻生效。
-        /// </para>
+        /// 外观对话框：六个滑块、三组颜色（预设 / 自定义）、卡拉 OK 与底板开关、实时快照回调。
         /// </summary>
         private static bool CheckDesktopLyricsAppearanceDialog(播放器.MainForm form, DesktopLyricsWindow window)
         {
-            var received = new List<(int Size, int Opacity)>();
+            var received = new List<DesktopLyricsAppearance>();
 
             var dialog = new DesktopLyricsAppearanceDialog(
-                DesktopLyricsDefaults.FontSize,
-                DesktopLyricsDefaults.Opacity,
-                string.Empty,
-                Color.White,
-                (size, opacity) => received.Add((size, opacity)));
+                new DesktopLyricsAppearance(), string.Empty, Themes.Light,
+                appearance => received.Add(appearance));
 
             using (dialog)
             {
@@ -383,57 +378,126 @@ namespace SmokeTest
                 dialog.Show();
                 PumpMessages(150);
 
-                var sliders = dialog.Controls.Cast<Control>()
-                    .Where(c => c.GetType().Name == "FlatSlider")
-                    .ToList();
+                var all = Enumerate(dialog).ToList();
+                var sliders = all.OfType<FlatSlider>().ToList();
 
-                if (sliders.Count != 2)
+                if (sliders.Count != 6)
                 {
-                    Log(15, $"外观对话框检查：滑块数是 {sliders.Count}（期望 2：字号 + 浓度）");
+                    Log(15, $"外观对话框检查：滑块数是 {sliders.Count}（期望 6：字号 / 浓度 / 第二行比例 / 行距 / 描边 / 底板浓度）");
                     return false;
                 }
 
-                var size = (FlatSlider)sliders[0];
-                var opacity = (FlatSlider)sliders[1];
-
-                var sizeMin = size.Minimum;
-                var sizeMax = size.Maximum;
-                var opacityMin = opacity.Minimum;
-                var opacityMax = opacity.Maximum;
-
-                if (sizeMin != DesktopLyricsDefaults.MinimumFontSize ||
-                    sizeMax != DesktopLyricsDefaults.MaximumFontSize ||
-                    opacityMin != DesktopLyricsDefaults.MinimumOpacity ||
-                    opacityMax != DesktopLyricsDefaults.MaximumOpacity)
+                var expectedRanges = new[]
                 {
-                    Log(15, $"外观对话框检查：滑块范围不对（字号 {sizeMin}~{sizeMax}，浓度 {opacityMin}~{opacityMax}）");
-                    return false;
+                    (DesktopLyricsDefaults.MinimumFontSize, DesktopLyricsDefaults.MaximumFontSize),
+                    (DesktopLyricsDefaults.MinimumOpacity, DesktopLyricsDefaults.MaximumOpacity),
+                    (DesktopLyricsDefaults.MinimumNextFontPercent, DesktopLyricsDefaults.MaximumNextFontPercent),
+                    (DesktopLyricsDefaults.MinimumLineGap, DesktopLyricsDefaults.MaximumLineGap),
+                    (DesktopLyricsDefaults.MinimumOutlineWidth, DesktopLyricsDefaults.MaximumOutlineWidth),
+                    (DesktopLyricsDefaults.MinimumPlateOpacity, DesktopLyricsDefaults.MaximumPlateOpacity)
+                };
+
+                var expectedValues = new[]
+                {
+                    DesktopLyricsDefaults.FontSize, DesktopLyricsDefaults.Opacity,
+                    DesktopLyricsDefaults.NextFontPercent, DesktopLyricsDefaults.LineGap,
+                    DesktopLyricsDefaults.OutlineWidth, DesktopLyricsDefaults.PlateOpacity
+                };
+
+                for (var i = 0; i < sliders.Count; i++)
+                {
+                    if (sliders[i].Minimum != expectedRanges[i].Item1 ||
+                        sliders[i].Maximum != expectedRanges[i].Item2 ||
+                        sliders[i].Value != expectedValues[i])
+                    {
+                        Log(15, $"外观对话框检查：第 {i + 1} 个滑块范围或初值不对"
+                                + $"（{sliders[i].Minimum}~{sliders[i].Maximum}，值 {sliders[i].Value}）");
+                        return false;
+                    }
                 }
 
-                if (size.Value != DesktopLyricsDefaults.FontSize ||
-                    opacity.Value != DesktopLyricsDefaults.Opacity)
-                {
-                    Log(15, "外观对话框检查：打开时没有把当前值填进滑块");
-                    return false;
-                }
-
-                // 模拟"用户拖到了 60 磅 / 50%"：程序化设值不触发 Scroll，所以直接叫它的处理函数
-                size.Value = 60;
-                opacity.Value = 50;
-
+                // 模拟“用户拖到了 60 磅 / 50% / 第二行 80% / 行距 0 / 描边 4 / 底板 35%”：
+                // 程序化设值不触发 Scroll，所以直接叫共享的处理函数。
+                var newValues = new[] { 60, 50, 80, 0, 4, 35 };
+                for (var i = 0; i < newValues.Length; i++) sliders[i].Value = newValues[i];
                 dialog.OnSliderChanged();
-                PumpMessages(120);
+                PumpMessages(80);
 
-                if (received.Count == 0 || received[^1] != (60, 50))
+                var latest = received.LastOrDefault();
+
+                if (latest == null ||
+                    latest.FontSize != 60 || latest.Opacity != 50 || latest.NextFontPercent != 80 ||
+                    latest.LineGap != 0 || latest.OutlineWidth != 4 || latest.PlateOpacity != 35)
                 {
-                    Log(15, "外观对话框检查：拖滑块没有把新值推出去（实时预览这条线断了）"
-                            + $"（收到 {received.Count} 次回调）");
+                    Log(15, "外观对话框检查：拖滑块没有把六个新值完整推出去（实时预览这条线断了）");
                     return false;
                 }
 
-                // 预览板上必须真的画了字，不能是一块空白
-                var preview = dialog.Controls.Cast<Control>()
-                    .FirstOrDefault(c => c.GetType().Name == "Panel");
+                var combos = all.OfType<ComboBox>().ToList();
+                if (combos.Count != 3)
+                {
+                    Log(15, $"外观对话框检查：颜色下拉框数是 {combos.Count}（期望 3）");
+                    return false;
+                }
+
+                combos[0].SelectedIndex = 2;    // All 的顺序：跟随主题 / 白色 / 暖黄…
+                latest = received.LastOrDefault();
+                if (latest == null || latest.Color != DesktopLyricsColor.Yellow || latest.CustomColor.Length != 0)
+                {
+                    Log(15, "外观对话框检查：选主句预设没有清掉自定义颜色或没有推送");
+                    return false;
+                }
+
+                dialog.ApplyCustomMainColor(Color.FromArgb(255, 0x12, 0x34, 0x56));
+                latest = received.LastOrDefault();
+                if (latest == null || latest.CustomColor != "#123456")
+                {
+                    Log(15, $"外观对话框检查：主句自定义颜色没有规范成 #RRGGBB（{latest?.CustomColor}）");
+                    return false;
+                }
+
+                combos[1].SelectedIndex = 2;    // 跟随主句 / 白色 / 暖黄…
+                latest = received.LastOrDefault();
+                if (latest == null || latest.NextColor != "#FFD52F")
+                {
+                    Log(15, $"外观对话框检查：第二行预设颜色没有推送（{latest?.NextColor}）");
+                    return false;
+                }
+
+                dialog.ApplyCustomNextColor(Color.FromArgb(255, 0x9A, 0xBC, 0xDE));
+                latest = received.LastOrDefault();
+                if (latest == null || latest.NextColor != "#9ABCDE") return false;
+
+                combos[2].SelectedIndex = 3;    // 自动 / 白色 / 暖黄 / 青色…
+                latest = received.LastOrDefault();
+                if (latest == null || latest.KaraokeColor != "#4CE0FF")
+                {
+                    Log(15, $"外观对话框检查：已唱颜色预设没有推送（{latest?.KaraokeColor}）");
+                    return false;
+                }
+
+                dialog.ApplyCustomKaraokeColor(Color.FromArgb(255, 0x11, 0x22, 0x33));
+                latest = received.LastOrDefault();
+                if (latest == null || latest.KaraokeColor != "#112233") return false;
+
+                var checks = all.OfType<CheckBox>().ToList();
+                if (checks.Count != 2)
+                {
+                    Log(15, $"外观对话框检查：开关数是 {checks.Count}（期望 2：卡拉 OK + 始终显示底板）");
+                    return false;
+                }
+
+                checks[0].Checked = false;
+                checks[1].Checked = true;
+                latest = received.LastOrDefault();
+
+                if (latest == null || latest.Karaoke || latest.PlateMode != DesktopLyricsDefaults.PlateAlways)
+                {
+                    Log(15, "外观对话框检查：卡拉 OK / 始终显示底板开关没有推送");
+                    return false;
+                }
+
+                var preview = all.OfType<Panel>().FirstOrDefault(p => !p.AutoScroll && p.Parent == checks[0].Parent);
 
                 if (preview == null)
                 {
@@ -445,24 +509,33 @@ namespace SmokeTest
                 {
                     preview.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
 
-                    var opaque = CountOpaquePixels(bitmap);
-
-                    if (opaque < 20)
+                    if (CountOpaquePixels(bitmap) < 20)
                     {
-                        Log(15, $"外观对话框检查：预览板是空的（只有 {opaque} 个不透明像素）");
+                        Log(15, "外观对话框检查：预览板是空的");
                         return false;
                     }
                 }
 
+                dialog.ResetToDefaults();
+                latest = received.LastOrDefault();
+                var defaults = new DesktopLyricsAppearance();
+
+                if (latest == null ||
+                    latest.FontSize != defaults.FontSize || latest.Opacity != defaults.Opacity ||
+                    latest.Color != defaults.Color || latest.CustomColor.Length != 0 ||
+                    latest.NextColor != defaults.NextColor || latest.NextFontPercent != defaults.NextFontPercent ||
+                    latest.LineGap != defaults.LineGap || latest.OutlineWidth != defaults.OutlineWidth ||
+                    latest.PlateMode != defaults.PlateMode || latest.PlateOpacity != defaults.PlateOpacity ||
+                    latest.Karaoke != defaults.Karaoke || latest.KaraokeColor != defaults.KaraokeColor)
+                {
+                    Log(15, "外观对话框检查：恢复默认没有覆盖全部外观字段");
+                    return false;
+                }
+
                 var scale = dialog.DeviceDpi / 96f;
-                var worstRight = 0;
-                var worstBottom = 0;
 
                 foreach (Control control in dialog.Controls)
                 {
-                    worstRight = Math.Max(worstRight, control.Right);
-                    worstBottom = Math.Max(worstBottom, control.Bottom);
-
                     if (control.Right > dialog.ClientSize.Width || control.Bottom > dialog.ClientSize.Height)
                     {
                         Log(15, $"外观对话框在 {scale:0.##} 倍缩放下有控件越界："
@@ -471,14 +544,36 @@ namespace SmokeTest
                     }
                 }
 
+                var scroll = dialog.Controls.OfType<Panel>().FirstOrDefault(p => p.AutoScroll);
+                if (scroll == null)
+                {
+                    Log(15, "外观对话框检查：找不到可滚动的设置区");
+                    return false;
+                }
+
+                foreach (Control child in scroll.Controls)
+                {
+                    if (child.Right > scroll.ClientSize.Width)
+                    {
+                        Log(15, $"外观对话框检查：{child.GetType().Name} 超出设置区宽度 {scroll.ClientSize.Width}");
+                        return false;
+                    }
+                }
+
+                if (scroll.AutoScrollMinSize.Height < scroll.Controls.Cast<Control>().Max(c => c.Bottom) - 1)
+                {
+                    Log(15, "外观对话框检查：设置区没有可按内容滚动的范围");
+                    return false;
+                }
+
                 var deviceDpi = dialog.DeviceDpi;
                 var clientSize = dialog.ClientSize;
 
                 dialog.Close();
 
-                Log(15, $"外观对话框正常：两个滑块（字号 {sizeMin}~{sizeMax}、浓度 {opacityMin}~{opacityMax}）"
-                        + $"带当前值与实时回调，预览板有字，DPI {deviceDpi}（{scale:0.##} 倍）"
-                        + $"客户区 {clientSize.Width}x{clientSize.Height} 无越界");
+                Log(15, $"外观对话框正常：六个滑块带当前值与实时回调，三组颜色（预设 + 自定义）与两个开关都推送，"
+                        + $"恢复默认覆盖全部字段，预览板有字，DPI {deviceDpi}（{scale:0.##} 倍）"
+                        + $"客户区 {clientSize.Width}x{clientSize.Height}，底部按钮不随设置区滚动、控件不越界");
             }
 
             return true;

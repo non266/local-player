@@ -33,10 +33,13 @@ namespace 播放器.Ui
         /// <summary>算出"当前句 / 第二行"两段文字，返回它们的拼装（用于判断有没有变化）。</summary>
         private string BuildTexts()
         {
+            _currentLineIndex = -1;
+
             if (_document.IsSynchronized)
             {
                 // LineIndexAt 给的是"同一时间戳那一组"的第一行（双语歌词里是原文）
                 var index = _document.LineIndexAt(_position);
+                _currentLineIndex = index;
 
                 _currentText = index < 0 ? IntroMark : Normalize(_document.Lines[index].Text);
 
@@ -109,7 +112,8 @@ namespace 播放器.Ui
 
                 _nextFont?.Dispose();
                 _nextFontSize = _fontSize;
-                _nextFont = UiFonts.Resolve(_fontFamily, _fontSize * NextLineRatio, FontStyle.Regular);
+                _nextFont = UiFonts.Resolve(
+                    _fontFamily, _fontSize * _nextFontPercent / 100f, FontStyle.Regular);
                 return _nextFont;
             }
         }
@@ -134,7 +138,7 @@ namespace 播放器.Ui
         /// 再乘 0.62 会掉到 2.4:1（按 WCAG 相对亮度算过），下一句就糊了。
         /// </para>
         /// </summary>
-        private Color MainColor => _colorChoice switch
+        private Color MainColor => _customTextColor ?? (_colorChoice switch
         {
             DesktopLyricsColor.White => Color.FromArgb(0xFF, 0xFF, 0xFF),
             DesktopLyricsColor.Yellow => Color.FromArgb(0xFF, 0xD5, 0x2F),
@@ -142,7 +146,10 @@ namespace 播放器.Ui
             DesktopLyricsColor.Green => Color.FromArgb(0x86, 0xE0, 0x4C),
             DesktopLyricsColor.Pink => Color.FromArgb(0xFF, 0x8A, 0xC8),
             _ => _themeAccent
-        };
+        });
+
+        /// <summary>第二行颜色：独立色有效时用它，否则跟随主句。</summary>
+        private Color SecondaryColor => _nextLineColor ?? MainColor;
 
         /// <summary>
         /// 文字外面那圈深色描边。
@@ -153,24 +160,15 @@ namespace 播放器.Ui
         /// </summary>
         private static Color OutlineColor => Color.FromArgb(190, 0, 0, 0);
 
-        /// <summary>
-        /// 鼠标停上来时那块背景的颜色。
-        /// <para>
-        /// 半透明：它是"鼠标进来了"的提示，同时底下的画面还能透出来一点，
-        /// 不至于突然糊住一整块；平时完全不画。
-        /// </para>
-        /// </summary>
-        private static Color HoverBackColor => Color.FromArgb(205, 0x12, 0x12, 0x18);
-
         private int Scaled(int design) => (int)Math.Round(design * DeviceDpi / 96.0);
 
-        private int OutlineRadius => Math.Max(1, Scaled(2));
+        private int OutlineRadius => Math.Max(1, Scaled(_outlineWidthDesign));
 
         private int PaddingX => OutlineRadius + Scaled(12);
 
         private int PaddingY => OutlineRadius + Scaled(7);
 
-        private int LineGap => Scaled(6);
+        private int LineGapPx => Scaled(_lineGapDesign);
 
         private int MinimumBoxWidth => Scaled(96);
 

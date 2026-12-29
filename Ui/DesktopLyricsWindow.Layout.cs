@@ -55,7 +55,20 @@ namespace 播放器.Ui
 
             var maximum = MaximumContentWidth;
 
-            var current = Measure(_currentText, MainFont, maximum);
+            SizeF current;
+
+            if (_karaoke)
+            {
+                _mainRows = BuildKaraokeRows(_currentText, MainFont, maximum);
+                var rowHeight = MeasureKaraokeRows(_mainRows, out var rowWidth);
+                current = new SizeF(rowWidth, rowHeight);
+            }
+            else
+            {
+                _mainRows = null;
+                current = Measure(_currentText, MainFont, maximum);
+            }
+
             var next = _hasNext ? Measure(_nextText, NextFont, maximum) : SizeF.Empty;
 
             _currentHeight = current.Height;

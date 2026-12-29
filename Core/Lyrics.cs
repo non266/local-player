@@ -8,13 +8,37 @@ using System.Text.RegularExpressions;
 
 namespace 播放器.Core
 {
+    /// <summary>
+    /// 增强 LRC 里的一个词/段：自带起止时间。
+    /// <para>
+    /// <see cref="Text"/> 拼起来就是所在行的可见文字（不含行内时间标签）。
+    /// 起止时间都已应用 <c>[offset:]</c> 和整行平移，且 End 不小于 Start。
+    /// </para>
+    /// </summary>
+    public sealed class LyricWord
+    {
+        public LyricWord(TimeSpan start, TimeSpan end, string text)
+        {
+            Start = start;
+            End = end;
+            Text = text;
+        }
+
+        public TimeSpan Start { get; }
+
+        public TimeSpan End { get; }
+
+        public string Text { get; }
+    }
+
     /// <summary>一行歌词。</summary>
     public sealed class LyricLine
     {
-        public LyricLine(TimeSpan time, string text)
+        public LyricLine(TimeSpan time, string text, IReadOnlyList<LyricWord>? words = null)
         {
             Time = time;
             Text = text;
+            Words = words ?? Array.Empty<LyricWord>();
         }
 
         /// <summary>这一行开始显示的时间点。</summary>
@@ -22,6 +46,12 @@ namespace 播放器.Core
 
         /// <summary>歌词正文。</summary>
         public string Text { get; }
+
+        /// <summary>
+        /// 增强 LRC 的逐词时间；标准 LRC / SYLT / 纯文本时为空。
+        /// <para>第二行（译文或下一句）即使自带词时间，桌面歌词也只用当前主句这一份。</para>
+        /// </summary>
+        public IReadOnlyList<LyricWord> Words { get; }
 
         public override string ToString() => $"[{Time:hh\\:mm\\:ss\\.fff}] {Text}";
     }
@@ -37,6 +67,11 @@ namespace 播放器.Core
         /// <summary>时间戳：<c>[mm:ss.xx]</c>、<c>[mm:ss.xxx]</c>、<c>[hh:mm:ss.xx]</c> 都认。</summary>
         private static readonly Regex TimeTag = new(
             @"\[\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\s*\]",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        /// <summary>增强 LRC 的行内词/字时间：<c>&lt;mm:ss.xx&gt;</c>，格式与行首时间戳一致。</summary>
+        private static readonly Regex InlineTimeTag = new(
+            @"<\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\s*>",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>元数据标签：<c>[ti:歌名]</c>、<c>[offset:+500]</c> 之类。</summary>
@@ -117,23 +152,53 @@ namespace 播放器.Core
                 var time = line.Time < TimeSpan.Zero ? TimeSpan.Zero : line.Time;
 
                 builder.Append('[');
+                AppendClock(builder, time);
+                builder.Append(']');
 
-                if (time.TotalHours >= 1)
+                if (line.Words.Count > 0)
                 {
-                    builder.Append((int)time.TotalHours).Append(':')
-                        .Append(time.Minutes.ToString("00", CultureInfo.InvariantCulture)).Append(':');
+                    foreach (var word in line.Words)
+                    {
+                        builder.Append('<');
+                        AppendClock(builder, word.Start < TimeSpan.Zero ? TimeSpan.Zero : word.Start);
+                        builder.Append('>').Append(word.Text);
+                    }
+
+                    // 末尾给出结束标签：最后一段的 End 不靠解析时重新推一遍也能原样回来。
+                    var last = line.Words[line.Words.Count - 1];
+                    if (last.End > last.Start)
+                    {
+                        builder.Append('<');
+                        AppendClock(builder, last.End);
+                        builder.Append('>');
+                    }
                 }
                 else
                 {
-                    builder.Append(((int)time.TotalMinutes).ToString("00", CultureInfo.InvariantCulture)).Append(':');
+                    builder.Append(line.Text);
                 }
 
-                builder.Append(time.Seconds.ToString("00", CultureInfo.InvariantCulture)).Append('.')
-                    .Append(time.Milliseconds.ToString("000", CultureInfo.InvariantCulture)).Append(']')
-                    .Append(line.Text).Append('\n');
+                builder.Append('\n');
             }
 
             return builder.ToString();
+        }
+
+        /// <summary>写一个不带括号的时间值（<c>mm:ss.fff</c>，满一小时带小时段）。</summary>
+        private static void AppendClock(StringBuilder builder, TimeSpan time)
+        {
+            if (time.TotalHours >= 1)
+            {
+                builder.Append((int)time.TotalHours).Append(':')
+                    .Append(time.Minutes.ToString("00", CultureInfo.InvariantCulture)).Append(':');
+            }
+            else
+            {
+                builder.Append(((int)time.TotalMinutes).ToString("00", CultureInfo.InvariantCulture)).Append(':');
+            }
+
+            builder.Append(time.Seconds.ToString("00", CultureInfo.InvariantCulture)).Append('.')
+                .Append(time.Milliseconds.ToString("000", CultureInfo.InvariantCulture));
         }
 
         /// <summary>
@@ -148,7 +213,7 @@ namespace 播放器.Core
         {
             if (string.IsNullOrWhiteSpace(text)) return Empty;
 
-            var entries = new List<LyricLine>();
+            var entries = new List<EntryBuilder>();
             var plain = new List<string>();
             var offset = TimeSpan.Zero;
 
@@ -181,7 +246,16 @@ namespace 播放器.Core
                 if (stamps.Count > 0)
                 {
                     var content = line[cursor..].Trim();
-                    foreach (var stamp in stamps) entries.Add(new LyricLine(stamp, content));
+                    var parsed = ParseInlineTiming(content, stamps[0]);
+
+                    foreach (var stamp in stamps)
+                    {
+                        // 多个行首时间戳意味着同一段文字要重复出现；行内时间是绝对时刻，
+                        // 没法同时属于两份不同位置的副本，所以只清理标签、不启用词时间。
+                        entries.Add(new EntryBuilder(
+                            stamp, parsed.Text, stamps.Count == 1 ? parsed.Words : null));
+                    }
+
                     continue;
                 }
 
@@ -233,15 +307,201 @@ namespace 播放器.Core
             {
                 for (var i = 0; i < entries.Count; i++)
                 {
-                    var shifted = entries[i].Time - offset;
-                    entries[i] = new LyricLine(shifted < TimeSpan.Zero ? TimeSpan.Zero : shifted, entries[i].Text);
+                    var time = entries[i].Time - offset;
+                    if (time < TimeSpan.Zero) time = TimeSpan.Zero;
+                    entries[i].Time = time;
+
+                    if (entries[i].Words == null) continue;
+
+                    foreach (var word in entries[i].Words!)
+                    {
+                        var start = word.Start - offset;
+                        if (start < time) start = time;
+
+                        word.Start = start;
+
+                        if (word.ExplicitEnd is TimeSpan explicitEnd)
+                        {
+                            var end = explicitEnd - offset;
+                            word.ExplicitEnd = end < start ? start : end;
+                        }
+                    }
                 }
             }
 
             // OrderBy 是稳定排序，同一时间戳的多行不会被打乱
             var sorted = entries.OrderBy(e => e.Time).ToArray();
+            var lines = new LyricLine[sorted.Length];
 
-            return new LyricsDocument(sorted, string.Empty, offset, title, artist, album, createdBy, source);
+            for (var i = 0; i < sorted.Length; i++)
+            {
+                var entry = sorted[i];
+
+                if (entry.Words == null || entry.Words.Count == 0)
+                {
+                    lines[i] = new LyricLine(entry.Time, entry.Text);
+                    continue;
+                }
+
+                // “下一句”是下一组不同时间戳的开始；同一时间戳的译文不算。
+                TimeSpan? nextLineTime = null;
+
+                for (var j = i + 1; j < sorted.Length; j++)
+                {
+                    if (sorted[j].Time > entry.Time)
+                    {
+                        nextLineTime = sorted[j].Time;
+                        break;
+                    }
+                }
+
+                var words = new LyricWord[entry.Words.Count];
+
+                for (var k = 0; k < entry.Words.Count; k++)
+                {
+                    var word = entry.Words[k];
+                    TimeSpan? end = word.ExplicitEnd;
+
+                    if (end == null)
+                    {
+                        if (k + 1 < entry.Words.Count) end = entry.Words[k + 1].Start;
+                        else end = nextLineTime ?? word.Start;
+                    }
+
+                    var endValue = end.Value < word.Start ? word.Start : end.Value;
+                    words[k] = new LyricWord(word.Start, endValue, word.Text);
+                }
+
+                lines[i] = new LyricLine(entry.Time, entry.Text, words);
+            }
+
+            return new LyricsDocument(lines, string.Empty, offset, title, artist, album, createdBy, source);
+        }
+
+        private sealed class EntryBuilder
+        {
+            public EntryBuilder(TimeSpan time, string text, List<WordBuilder>? words)
+            {
+                Time = time;
+                Text = text;
+                Words = words;
+            }
+
+            public TimeSpan Time { get; set; }
+
+            public string Text { get; }
+
+            public List<WordBuilder>? Words { get; }
+        }
+
+        private sealed class WordBuilder
+        {
+            public TimeSpan Start { get; set; }
+
+            public TimeSpan? ExplicitEnd { get; set; }
+
+            public string Text { get; set; } = string.Empty;
+        }
+
+        private sealed class InlineParse
+        {
+            public InlineParse(string text, List<WordBuilder>? words)
+            {
+                Text = text;
+                Words = words;
+            }
+
+            public string Text { get; }
+
+            public List<WordBuilder>? Words { get; }
+        }
+
+        /// <summary>
+        /// 把一个带时间的行拆成“可见文字 + 词段时间”。
+        /// <para>
+        /// 只有合法行内时间标签才会被拿掉；其他尖括号原样保留。标签时间倒退或
+        /// 一片文字都没有时仍返回清理后的文字，但不给词时间（退回整行口径）。
+        /// </para>
+        /// </summary>
+        private static InlineParse ParseInlineTiming(string content, TimeSpan lineTime)
+        {
+            var matches = InlineTimeTag.Matches(content);
+            if (matches.Count == 0) return new InlineParse(content, null);
+
+            var raw = new StringBuilder();
+            var segments = new List<(TimeSpan Start, string Text)>();
+
+            // 第一个标签之前的文字按整行开始时间起算（有些文件不给第一个词单独打标签）。
+            var prefix = content[..matches[0].Index];
+            segments.Add((lineTime, prefix));
+            raw.Append(prefix);
+
+            var previousStamp = TimeSpan.MinValue;
+            var descending = false;
+
+            for (var i = 0; i < matches.Count; i++)
+            {
+                var stamp = ToTimeSpan(matches[i]);
+                if (i > 0 && stamp < previousStamp) descending = true;
+                previousStamp = stamp;
+
+                var start = matches[i].Index + matches[i].Length;
+                var end = i + 1 < matches.Count ? matches[i + 1].Index : content.Length;
+                var text = content[start..end];
+
+                segments.Add((stamp, text));
+                raw.Append(text);
+            }
+
+            var visible = raw.ToString().Trim();
+            if (visible.Length == 0) return new InlineParse(string.Empty, new List<WordBuilder>());
+            if (descending) return new InlineParse(visible, null);
+
+            // 去掉整体两端空白，但保留词与词之间的空格；按原串下标和双端裁剪对齐。
+            var rawText = raw.ToString();
+            var keepStart = 0;
+            while (keepStart < rawText.Length && char.IsWhiteSpace(rawText[keepStart])) keepStart++;
+
+            var keepEnd = rawText.Length;
+            while (keepEnd > keepStart && char.IsWhiteSpace(rawText[keepEnd - 1])) keepEnd--;
+
+            var words = new List<WordBuilder>();
+            var offset = 0;
+
+            for (var i = 0; i < segments.Count; i++)
+            {
+                var segmentStart = offset;
+                var segmentEnd = segmentStart + segments[i].Text.Length;
+                offset = segmentEnd;
+
+                var from = Math.Max(segmentStart, keepStart);
+                var to = Math.Min(segmentEnd, keepEnd);
+                if (to <= from) continue;
+
+                var start = segments[i].Start < lineTime ? lineTime : segments[i].Start;
+                TimeSpan? explicitEnd = null;
+
+                if (i + 1 < segments.Count)
+                {
+                    var next = segments[i + 1].Start < lineTime ? lineTime : segments[i + 1].Start;
+                    explicitEnd = next < start ? start : next;
+                }
+
+                words.Add(new WordBuilder
+                {
+                    Start = start,
+                    ExplicitEnd = explicitEnd,
+                    Text = rawText.Substring(from, to - from)
+                });
+            }
+
+            // 裁剪/贴齐行首之后仍必须单调；万一不成立，宁可整行近似也不画倒着走的效果。
+            for (var i = 1; i < words.Count; i++)
+            {
+                if (words[i].Start < words[i - 1].Start) return new InlineParse(visible, null);
+            }
+
+            return new InlineParse(visible, words);
         }
 
         /// <summary>
@@ -264,7 +524,26 @@ namespace 播放器.Core
                 var time = _lines[i].Time - offset;
                 if (time < TimeSpan.Zero) time = TimeSpan.Zero;
 
-                shifted[i] = new LyricLine(time, _lines[i].Text);
+                var source = _lines[i].Words;
+                LyricWord[]? words = null;
+
+                if (source.Count > 0)
+                {
+                    words = new LyricWord[source.Count];
+
+                    for (var k = 0; k < source.Count; k++)
+                    {
+                        var start = source[k].Start - offset;
+                        if (start < time) start = time;
+
+                        var end = source[k].End - offset;
+                        if (end < start) end = start;
+
+                        words[k] = new LyricWord(start, end, source[k].Text);
+                    }
+                }
+
+                shifted[i] = new LyricLine(time, _lines[i].Text, words);
             }
 
             return new LyricsDocument(shifted, PlainText, Offset, Title, Artist, Album, CreatedBy, Source);

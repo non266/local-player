@@ -577,7 +577,7 @@ Assert-Contains "CHANGELOG.md" $changelog "跨文件播放书签库" "CHANGELOG 
 
 # 1.54.0：Meting 标题与歌手在启动恢复、m3u / 歌单库重载后保留。
 Assert-Contains "README.md" $readme "Meting 标题与歌手恢复（1.54.0）" "README 要写 1.54.0 的 Meting 标题 / 歌手恢复"
-Assert-Contains "README.md" $readme "local-player/1.54" "README 要写 1.54.0 的 Meting User-Agent 版本"
+Assert-Contains "README.md" $readme "local-player/1.55" "README 要写 1.55.0 的 Meting User-Agent 版本"
 Assert-Absent "README.md" $readme "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
 Assert-Contains "docs\介绍.md" $intro "Meting 标题与歌手恢复（1.54.0）" "介绍要写 1.54.0 的 Meting 标题 / 歌手恢复"
 Assert-Absent "docs\介绍.md" $intro "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
@@ -588,6 +588,18 @@ Assert-Contains "docs\ARCHITECTURE.md" $architecture "Meting 标题与歌手持�
 Assert-Contains "docs\维护手册.md" $manual "B76" "维护手册要补 B76"
 Assert-Contains "CHANGELOG.md" $changelog "1.54.0" "CHANGELOG 要写 1.54.0"
 Assert-Contains "CHANGELOG.md" $changelog "#PLAYER-META" "CHANGELOG 要写 1.54.0 的 m3u 扩展"
+
+# 1.55.0：桌面歌词外观增强、增强 LRC 与卡拉 OK 扫色。
+Assert-Contains "README.md" $readme "桌面歌词卡拉 OK 的数据边界（1.55.0）" "README 要写 1.55.0 的卡拉 OK 数据边界"
+Assert-Contains "docs\介绍.md" $intro "1.55.0 起外观对话框可以边拖边改字号" "介绍要写 1.55.0 的外观增强"
+Assert-Contains "docs\参考手册.md" $reference "卡拉 OK 扫色（1.55.0）" "参考手册要写 1.55.0 的卡拉 OK 扫色"
+Assert-Contains "docs\参考手册.md" $reference "增强 LRC" "参考手册要写卡拉 OK 的增强 LRC 来源与限制"
+Assert-Absent "docs\参考手册.md" $reference "没有逐字染色" "1.55.0 起不再是“完全不逐字染色”"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "桌面歌词外观增强与逐字卡拉 OK（1.55.0）" "ARCHITECTURE 要写 1.55.0"
+Assert-Contains "docs\维护手册.md" $manual "B77" "维护手册要补 B77"
+Assert-Contains "CHANGELOG.md" $changelog "1.55.0" "CHANGELOG 要写 1.55.0"
+Assert-Contains "CHANGELOG.md" $changelog "7 组 / 107 项" "CHANGELOG 要写 1.55.0 的设置数量"
+Assert-Contains "CHANGELOG.md" $changelog "local-player/1.55" "CHANGELOG 要写 1.55.0 的 UA"
 
 # ---------------------------------------------------------------- 摘要
 

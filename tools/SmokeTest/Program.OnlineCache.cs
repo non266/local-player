@@ -382,6 +382,26 @@ namespace SmokeTest
 
             Log(32, $"在线缓存：上限 400 字节时写 5 条只剩 {kept} 条，最旧的被删、最新的还在");
 
+            // 增强 LRC 的逐词时间也要随缓存文本往返，不然重启后卡拉 OK 会退回整行。
+            var enhancedCache = new OnlineCache(Path.Combine(folder, "enhanced-cache"));
+            var enhancedPath = Path.Combine(folder, "enhanced.flac");
+            enhancedCache.WriteLyrics(
+                enhancedPath,
+                LyricsDocument.Parse(
+                    "[00:01.00]<00:01.00>甲<00:01.50>乙<00:02.00>\n[00:03.00]后\n", "增强"));
+
+            if (!enhancedCache.TryReadLyrics(enhancedPath, out var enhanced) || enhanced == null ||
+                enhanced.Lines.Count != 2 || enhanced.Lines[0].Words.Count != 2 ||
+                enhanced.Lines[0].Words[0].End != TimeSpan.FromMilliseconds(1500) ||
+                enhanced.Lines[0].Words[1].End != TimeSpan.FromSeconds(2) ||
+                enhanced.Lines[1].Words.Count != 0)
+            {
+                Log(32, "在线缓存：增强 LRC 写盘再读回丢了逐词时间");
+                return false;
+            }
+
+            Log(32, "在线缓存：增强 LRC 的逐词时间随缓存文本往返");
+
             Log(32, "在线缓存正常：第二次启动 0 请求、坏文件回退、清空 / 重新获取 / 失败不留、上限按最旧先删");
             return true;
         }

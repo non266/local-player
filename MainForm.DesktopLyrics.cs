@@ -37,6 +37,12 @@ namespace 播放器
 
         private const string DesktopLyricsControlsTag = "desktop-lyrics-controls";
 
+        private const string DesktopLyricsKaraokeTag = "desktop-lyrics-karaoke";
+
+        private const string DesktopLyricsPlateTag = "desktop-lyrics-plate";
+
+        private const string DesktopLyricsCustomColorTag = "desktop-lyrics-custom-color";
+
         private const string DesktopLyricsLockTag = "desktop-lyrics-lock";
 
         /// <summary>「外观…」那一项：文字里带着当前字号与浓度，每次展开菜单时刷新。</summary>
@@ -50,6 +56,18 @@ namespace 播放器
         private ToolStripMenuItem? _trayDesktopLyricsEnabled;
         private DesktopLyricsWindow? _desktopLyrics;
         private ContextMenuStrip? _desktopLyricsMenu;
+
+        /// <summary>桌面歌词专用帧计时器：只在“可见 + 播放中 + 卡拉 OK 开 + 当前确实要扫色”时运行。</summary>
+        private System.Windows.Forms.Timer? _desktopLyricsFrameTimer;
+
+        private const int DesktopLyricsFrameInterval = 33;
+
+        /// <summary>帧计时器是否该跑：只有同时满足五个条件才开，任一不成立就停。</summary>
+        internal static bool ShouldRunDesktopLyricsKaraoke(
+            bool windowVisible, bool karaokeEnabled, bool hasMedia, bool playing, bool hasActiveFrame) =>
+            windowVisible && karaokeEnabled && hasMedia && playing && hasActiveFrame;
+
+        internal bool DesktopLyricsFrameTimerRunningForTest => _desktopLyricsFrameTimer?.Enabled == true;
 
         // ---- 给冒烟测试的只读入口（InternalsVisibleTo("SmokeTest")）----
         internal DesktopLyricsWindow? DesktopLyricsWindow => _desktopLyrics;
@@ -101,6 +119,48 @@ namespace 播放器
             // 所以偏移也挂在这儿
             _desktopLyricsMenu.Items.Add(new ToolStripSeparator());
             BuildLyricsOffsetItems(_desktopLyricsMenu.Items);
+
+            _desktopLyricsFrameTimer = new System.Windows.Forms.Timer { Interval = DesktopLyricsFrameInterval };
+            _desktopLyricsFrameTimer.Tick += OnDesktopLyricsFrameTick;
+        }
+
+        private void OnDesktopLyricsFrameTick(object? sender, EventArgs e)
+        {
+            if (_desktopLyrics == null || !_engine.HasMedia || !_engine.IsPlaying)
+            {
+                SyncDesktopLyricsKaraokeTimer();
+                return;
+            }
+
+            // 直接取引擎当前时间，不靠墙钟外推：倍速、暂停和拖动都不会和声音错位。
+            _desktopLyrics.UpdatePosition(TimeSpan.FromMilliseconds(_engine.Time));
+            SyncDesktopLyricsKaraokeTimer();
+        }
+
+        /// <summary>
+        /// 按“窗口可见 + 正在播放 + 卡拉 OK 开 + 当前句确实有可扫进度”开关帧计时器。
+        /// <para>关掉卡拉 OK 或没有可扫内容时计时器停下，桌面歌词不再产生额外刷新。</para>
+        /// </summary>
+        private void SyncDesktopLyricsKaraokeTimer()
+        {
+            var timer = _desktopLyricsFrameTimer;
+            if (timer == null) return;
+
+            var needed = ShouldRunDesktopLyricsKaraoke(
+                _desktopLyrics != null && _desktopLyrics.Visible,
+                _settings.DesktopLyricsKaraoke,
+                _engine.HasMedia,
+                _engine.IsPlaying,
+                _desktopLyrics != null && _desktopLyrics.HasActiveKaraokeFrame);
+
+            if (needed)
+            {
+                if (!timer.Enabled) timer.Start();
+            }
+            else if (timer.Enabled)
+            {
+                timer.Stop();
+            }
         }
 
         /// <summary>插在「侧栏分离为悬浮窗」之后：和"显示 / 分离"那一组放在一起。</summary>
@@ -134,6 +194,15 @@ namespace 播放器
             target.Add(CreateDesktopLyricsOption(
                 "显示控制条（播放 / 上一首 / 下一首 / 停止）", DesktopLyricsControlsTag,
                 () => SetDesktopLyricsShowControls(!_settings.DesktopLyricsShowControls)));
+
+            target.Add(CreateDesktopLyricsOption(
+                "卡拉 OK 染色（逐字优先，只有整行时间时整行扫过）", DesktopLyricsKaraokeTag,
+                () => SetDesktopLyricsKaraoke(!_settings.DesktopLyricsKaraoke)));
+
+            target.Add(CreateDesktopLyricsOption(
+                "始终显示底板", DesktopLyricsPlateTag,
+                () => SetDesktopLyricsPlateAlways(
+                    _settings.DesktopLyricsPlateMode != DesktopLyricsDefaults.PlateAlways)));
 
             var lockItem = CreateDesktopLyricsOption(
                 "锁定（鼠标穿透）", DesktopLyricsLockTag, ToggleDesktopLyricsLock);
@@ -411,6 +480,10 @@ namespace 播放器
                 menu.DropDownItems.Add(item);
             }
 
+            menu.DropDownItems.Add(new ToolStripSeparator());
+            menu.DropDownItems.Add(CreateDesktopLyricsOption(
+                "自定义颜色…", DesktopLyricsCustomColorTag, ChooseDesktopLyricsCustomColor));
+
             return menu;
         }
 
@@ -427,6 +500,10 @@ namespace 播放器
                     DesktopLyricsNextTag => _settings.DesktopLyricsShowNext,
                     DesktopLyricsTranslationTag => _settings.DesktopLyricsShowTranslation,
                     DesktopLyricsControlsTag => _settings.DesktopLyricsShowControls,
+                    DesktopLyricsKaraokeTag => _settings.DesktopLyricsKaraoke,
+                    DesktopLyricsPlateTag =>
+                        _settings.DesktopLyricsPlateMode == DesktopLyricsDefaults.PlateAlways,
+                    DesktopLyricsCustomColorTag => _settings.DesktopLyricsCustomColor.Length > 0,
                     DesktopLyricsLockTag => _settings.DesktopLyricsLocked,
                     _ => menuItem.Checked
                 };
@@ -436,7 +513,9 @@ namespace 播放器
             }
             else if (menuItem.Tag is DesktopLyricsColor color)
             {
-                menuItem.Checked = _settings.DesktopLyricsColor == color;
+                // 有自定义颜色时预设都不勾：两者互斥，选预设会清掉自定义。
+                menuItem.Checked = _settings.DesktopLyricsCustomColor.Length == 0 &&
+                                   _settings.DesktopLyricsColor == color;
             }
         }
 
@@ -477,6 +556,7 @@ namespace 播放器
 
                 // 不能用裸的 Show()：它会把前台窗口抢走（见 ShowWithoutTakingFocus 的说明）
                 window.ShowWithoutTakingFocus();
+                SyncDesktopLyricsKaraokeTimer();
 
                 if (announce)
                     SetStatus(_settings.DesktopLyricsLocked
@@ -488,6 +568,7 @@ namespace 播放器
 
             SaveDesktopLyricsBounds();
             _desktopLyrics?.Hide();
+            SyncDesktopLyricsKaraokeTimer();
 
             if (announce) SetStatus("桌面歌词已关闭");
         }
@@ -540,20 +621,9 @@ namespace 播放器
 
         private void NormalizeDesktopLyricsSettings()
         {
-            _settings.DesktopLyricsFontSize = Math.Clamp(
-                _settings.DesktopLyricsFontSize,
-                DesktopLyricsDefaults.MinimumFontSize,
-                DesktopLyricsDefaults.MaximumFontSize);
-
-            _settings.DesktopLyricsOpacity = Math.Clamp(
-                _settings.DesktopLyricsOpacity,
-                DesktopLyricsDefaults.MinimumOpacity,
-                DesktopLyricsDefaults.MaximumOpacity);
-
-            // 设置文件是纯文本，颜色那一项可能被写成一个不认识的数字；
-            // 归位成"跟随主题"，菜单里才总会有一项是勾上的。
-            if (!Enum.IsDefined(typeof(DesktopLyricsColor), _settings.DesktopLyricsColor))
-                _settings.DesktopLyricsColor = DesktopLyricsColor.Theme;
+            // 字号 / 浓度、颜色和 1.55 新增的外观字段都走同一份规范化：
+            // 手改坏的设置不会让窗口画出负尺寸、透明字或认不出的配色。
+            DesktopLyricsAppearance.FromSettings(_settings).ApplyTo(_settings);
         }
 
         // =====================================================================
@@ -566,16 +636,55 @@ namespace 播放器
         {
             if (window == null) return;
 
-            window.FontSize = _settings.DesktopLyricsFontSize;
-            window.OpacityPercent = _settings.DesktopLyricsOpacity;
+            ApplyDesktopLyricsAppearance(window, DesktopLyricsAppearance.FromSettings(_settings));
             window.Locked = _settings.DesktopLyricsLocked;
             window.ShowNextLine = _settings.DesktopLyricsShowNext;
             window.SecondLineIsTranslation = _settings.DesktopLyricsShowTranslation;
             window.ShowControls = _settings.DesktopLyricsShowControls;
             window.Playing = _engine.IsPlaying;
-            window.ColorChoice = _settings.DesktopLyricsColor;
             window.FontFamilyName = _settings.LyricsFontFamily;
+            SyncDesktopLyricsKaraokeTimer();
         }
+
+        /// <summary>
+        /// 把一份外观快照解析成窗口的最终颜色并推过去。
+        /// <para>正式应用和对话框实时预览共用这一条路；预览不改设置，取消时重新推一次设置即可。</para>
+        /// </summary>
+        private void ApplyDesktopLyricsAppearance(DesktopLyricsWindow window, DesktopLyricsAppearance appearance)
+        {
+            appearance.Normalize();
+
+            var themeRgb = ((_palette.Accent.R << 16) | (_palette.Accent.G << 8) | _palette.Accent.B) & 0xFFFFFF;
+            var mainRgb = DesktopLyricsColors.ParseRgb(appearance.CustomColor)
+                          ?? DesktopLyricsColors.PresetRgb(appearance.Color, themeRgb);
+
+            var highlightRgb = DesktopLyricsColors.ParseRgb(appearance.KaraokeColor)
+                               ?? DesktopLyricsColors.AutoHighlightRgb(mainRgb, themeRgb);
+
+            window.FontSize = appearance.FontSize;
+            window.OpacityPercent = appearance.Opacity;
+            window.ColorChoice = appearance.Color;
+            window.CustomTextColor = ColorFromRgb(appearance.CustomColor);
+            window.NextLineColor = appearance.NextColor == DesktopLyricsDefaults.FollowMainColor
+                ? null
+                : ColorFromRgb(appearance.NextColor);
+            window.NextFontPercent = appearance.NextFontPercent;
+            window.LineGapDesign = appearance.LineGap;
+            window.OutlineWidthDesign = appearance.OutlineWidth;
+            window.PlateAlways = appearance.PlateMode == DesktopLyricsDefaults.PlateAlways;
+            window.PlateOpacityPercent = appearance.PlateOpacity;
+            window.Karaoke = appearance.Karaoke;
+            window.KaraokeColor = FromRgb(highlightRgb);
+        }
+
+        private static Color? ColorFromRgb(string? value)
+        {
+            var rgb = DesktopLyricsColors.ParseRgb(value);
+            return rgb == null ? null : FromRgb(rgb.Value);
+        }
+
+        private static Color FromRgb(int rgb) =>
+            Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 
         /// <summary>「外观…」菜单项上的文字，带着当前值。</summary>
         private string AppearanceMenuText() =>
@@ -590,33 +699,34 @@ namespace 播放器
         /// </summary>
         private void EditDesktopLyricsAppearance()
         {
-            if (_desktopLyrics == null)
+            var window = _desktopLyrics;
+            if (window == null)
             {
                 SetStatus("请先开启桌面歌词，再调节字号与浓度");
                 return;
             }
 
-            var originalSize = _settings.DesktopLyricsFontSize;
-            var originalOpacity = _settings.DesktopLyricsOpacity;
+            var original = DesktopLyricsAppearance.FromSettings(_settings);
+            var latest = original.Clone();
 
             var accepted = DesktopLyricsAppearanceDialog.Show(
                 this,
                 _palette,
-                originalSize,
-                originalOpacity,
+                original,
                 _settings.LyricsFontFamily,
-                _desktopLyrics.TextColor,
-                (size, opacity) =>
+                preview =>
                 {
-                    _settings.DesktopLyricsFontSize = size;
-                    _settings.DesktopLyricsOpacity = opacity;
-                    ApplyDesktopLyricsOptions();
+                    latest = preview;
+                    PreviewDesktopLyricsAppearance(preview);
                 });
 
-            if (!accepted)
+            if (accepted)
             {
-                _settings.DesktopLyricsFontSize = originalSize;
-                _settings.DesktopLyricsOpacity = originalOpacity;
+                CommitDesktopLyricsAppearance(latest);
+            }
+            else
+            {
+                // 对话框拖动期间从没动过设置；取消只把窗口按原设置重推一次。
                 ApplyDesktopLyricsOptions();
             }
 
@@ -624,6 +734,28 @@ namespace 播放器
 
             SetStatus($"桌面歌词外观：字号 {_settings.DesktopLyricsFontSize} 磅，浓度 {_settings.DesktopLyricsOpacity}%"
                       + (accepted ? string.Empty : "（已取消，恢复原样）"));
+        }
+
+        /// <summary>对话框实时预览：只推给窗口，不碰设置（取消时设置天然没变）。</summary>
+        internal void PreviewDesktopLyricsAppearance(DesktopLyricsAppearance appearance)
+        {
+            if (_desktopLyrics != null) ApplyDesktopLyricsAppearance(_desktopLyrics, appearance);
+        }
+
+        /// <summary>对话框按“确定”：把最后一份快照写进设置并应用。</summary>
+        internal void CommitDesktopLyricsAppearance(DesktopLyricsAppearance appearance)
+        {
+            appearance.Normalize();
+            appearance.ApplyTo(_settings);
+            ApplyDesktopLyricsOptions();
+            SyncDesktopLyricsChecks();
+        }
+
+        /// <summary>对话框按“取消”：按当前设置重推窗口（设置从未被预览改动）。</summary>
+        internal void CancelDesktopLyricsAppearancePreview()
+        {
+            ApplyDesktopLyricsOptions();
+            SyncDesktopLyricsChecks();
         }
 
         private void StepDesktopLyricsFontSize(int direction)
@@ -735,10 +867,60 @@ namespace 播放器
         private void SetDesktopLyricsColor(DesktopLyricsColor color)
         {
             _settings.DesktopLyricsColor = color;
+            _settings.DesktopLyricsCustomColor = string.Empty;
             ApplyDesktopLyricsOptions();
             SyncDesktopLyricsChecks();
 
             SetStatus("桌面歌词颜色：" + DesktopLyricsColors.DisplayName(color));
+        }
+
+        private void ChooseDesktopLyricsCustomColor()
+        {
+            var appearance = DesktopLyricsAppearance.FromSettings(_settings);
+            var themeRgb = ((_palette.Accent.R << 16) | (_palette.Accent.G << 8) | _palette.Accent.B) & 0xFFFFFF;
+            var currentRgb = DesktopLyricsColors.ParseRgb(appearance.CustomColor)
+                             ?? DesktopLyricsColors.PresetRgb(appearance.Color, themeRgb);
+
+            using var dialog = new ColorDialog
+            {
+                Color = FromRgb(currentRgb),
+                FullOpen = true,
+                AnyColor = true
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            _settings.DesktopLyricsCustomColor =
+                $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+            ApplyDesktopLyricsOptions();
+            SyncDesktopLyricsChecks();
+            SetStatus("桌面歌词颜色：自定义 " + _settings.DesktopLyricsCustomColor);
+        }
+
+        /// <summary>卡拉 OK 扫色总开关（菜单与托盘共用）。</summary>
+        internal void SetDesktopLyricsKaraoke(bool value)
+        {
+            _settings.DesktopLyricsKaraoke = value;
+            ApplyDesktopLyricsOptions();
+            SyncDesktopLyricsChecks();
+
+            SetStatus(value
+                ? "桌面歌词卡拉 OK 染色：开（有逐字时间就用逐字，只有整行时间就整行扫过）"
+                : "桌面歌词卡拉 OK 染色：关");
+        }
+
+        /// <summary>底板始终显示 / 只在悬停时显示。</summary>
+        internal void SetDesktopLyricsPlateAlways(bool value)
+        {
+            _settings.DesktopLyricsPlateMode = value
+                ? DesktopLyricsDefaults.PlateAlways
+                : DesktopLyricsDefaults.PlateHover;
+            ApplyDesktopLyricsOptions();
+            SyncDesktopLyricsChecks();
+
+            SetStatus(value
+                ? "桌面歌词底板：始终显示（锁定时也保留，不表示还能抓）"
+                : "桌面歌词底板：只在悬停时显示");
         }
 
         private void CenterDesktopLyrics()
@@ -791,6 +973,7 @@ namespace 播放器
             if (window == null) return;
 
             window.Playing = _engine.HasMedia && _engine.IsPlaying;
+            SyncDesktopLyricsKaraokeTimer();
         }
 
         /// <summary>
@@ -838,6 +1021,10 @@ namespace 播放器
 
         private void DisposeDesktopLyricsWindow()
         {
+            _desktopLyricsFrameTimer?.Stop();
+            _desktopLyricsFrameTimer?.Dispose();
+            _desktopLyricsFrameTimer = null;
+
             _desktopLyrics?.Dispose();
             _desktopLyrics = null;
 

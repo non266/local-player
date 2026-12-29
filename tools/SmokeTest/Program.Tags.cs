@@ -467,7 +467,10 @@ namespace SmokeTest
                 return false;
             }
 
-            Log(9, "LRC 解析正确（多时间戳 / offset / 带小时写法 / GBK 外挂 / 优先级 / txt 兜底）");
+            if (!CheckEnhancedLyricParsing()) return false;
+
+            Log(9, "LRC 解析正确（多时间戳 / offset / 带小时写法 / GBK 外挂 / 优先级 / txt 兜底 / "
+                    + "增强 LRC 词时间与卡拉 OK 进度 / 外观颜色规范化）");
             return true;
         }
     }

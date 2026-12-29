@@ -505,7 +505,7 @@ namespace SmokeTest
 
             if (agents.Length < 4
                 || agents.Any(agent => !string.Equals(agent, Meting.UserAgentClient, StringComparison.Ordinal))
-                || !Meting.UserAgentClient.Contains("local-player/1.54", StringComparison.Ordinal)
+                || !Meting.UserAgentClient.Contains("local-player/1.55", StringComparison.Ordinal)
                 || !Meting.UserAgentClient.Contains(Meting.RepositoryUrl, StringComparison.Ordinal)
                 || agents.Any(agent => agent.Contains("smoke-token", StringComparison.OrdinalIgnoreCase)))
             {

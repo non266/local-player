@@ -106,6 +106,19 @@
   `dotnet list 播放器.csproj package --vulnerable --include-transitive`：当前源下没有
   易受攻击的包。
 
+### 发行（2026-12-29）
+
+- 标签 `v1.55.0`（annotated tag 对象 `aa5d204b31769555752beb8ec34aab94c0a1cf78`）→ 提交
+  `080ff3293206095d00d7089c07aadd64a1ac5ca3`（实现提交 `b0ad821`）；`main` 与标签已推送。
+  Release <https://github.com/non266/local-player/releases/tag/v1.55.0> id `502397220`，
+  **Latest**、非 draft / 非 prerelease；`published_at` `2026-12-29T13:02:09Z`（本地
+  21:02:09）；标题「1.55.0：桌面歌词外观增强与逐字卡拉 OK」。
+- 服务端 `digest` 与本地 SHA256 一致：portable asset id `965134360`、setup asset id
+  `965134365`；大小 100,306,538 / 62,359,407，state 都是 `uploaded`。只上传上述 ASCII 名
+  两个资产。匿名 Range 两者均 **206** / 2048 B，`Content-Range` 总大小正确；远端首 2048 字节
+  SHA256 与本地一致（portable `6CB1742F…DB24`、setup `1698E725…8522`）；
+  `gh api repos/non266/local-player/releases/latest` 为 `v1.55.0`。
+
 ## [1.54.0] - 2026-12-28
 
 > 修复 Meting 条目的标题 / 歌手在启动自动恢复与 m3u、歌单库重载后丢失。旧数据不猜拆分，

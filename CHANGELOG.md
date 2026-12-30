@@ -110,6 +110,19 @@
   `dotnet list 播放器.csproj package --vulnerable --include-transitive`：当前源下没有易受攻击
   的包。
 
+### 发行（2026-12-30）
+
+- 标签 `v1.56.0`（annotated tag 对象 `feb85dba1ab3c524642de3bc18cea369ae5ba2c3`）→ 提交
+  `b7295d5cd62d072065f012d5a9080a985c5c212b`（实现提交 `2eb03df`）；`main` 与标签已推送。
+  Release <https://github.com/non266/local-player/releases/tag/v1.56.0> id `504099623`，
+  **Latest**、非 draft / 非 prerelease；`published_at` `2026-12-30T15:07:45Z`（本地
+  23:07:45）；标题「1.56.0：播放书签库二期与 LrcApi 逐字歌词」。
+- 服务端 `digest` 与本地 SHA256 一致：portable asset id `972352079`、setup asset id
+  `972352078`；大小 100,315,064 / 62,364,116，state 都是 `uploaded`。只上传上述 ASCII 名
+  两个资产。匿名 Range 两者均 **206** / 2048 B，`Content-Range` 总大小正确；远端首 2048 字节
+  SHA256 与本地一致（portable `6CB1742F…DB24`、setup `1698E725…8522`）；
+  `gh api repos/non266/local-player/releases/latest` 为 `v1.56.0`。
+
 ## [1.55.0] - 2026-12-29
 
 > 桌面歌词外观增强 + 卡拉 OK 扫色：更大而可实时预览的外观面板、底板模式、主副句独立配色；

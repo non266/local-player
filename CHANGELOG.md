@@ -75,6 +75,41 @@
   没有用真实公共 LrcApi 验证逐字扩展（公共 `api.lrc.cx` 实测仍只回普通 LRC）；本轮不打包、
   不建标签、不发布。
 
+### 打包与安装验收（2026-12-30）
+
+- ASCII 资产（GitHub 上传名）：
+  - `local-player-1.56.0-setup.exe` **62,364,116 B（59.48 MB）**，SHA256
+    `59B22B617E1B488CF39198B01F5FC7DDEF469A393D8B764B815D0E34F7DA9E5E`；
+  - `local-player-1.56.0-portable.zip` **100,315,064 B（95.67 MB）**，SHA256
+    `53E6AEA9B4D3CE3D635E9881BF35635CB810194A7CACB91BEA70E1DE120461A6`。
+  安装包 **NotSigned**；便携 zip `7z t` 退出码 0，49 目录 / 647 文件 / 253,258,367 B；
+  解压后 `播放器.exe` FileVersion 1.56.0.0、ProductVersion
+  `1.56.0+2eb03dfecd4367ee7d2e96a1725dc3fe8b0b81c4`。
+- 便携载荷 **647 文件 / 49 目录 / 253,258,367 B（241.5 MB）**；`libvlc\win-x64` **424 文件 /
+  325 个 plugins 文件**。全新解压后临时复制 5 个冒烟运行器文件（1,732,878 B），静置 60 秒后
+  首次运行全量：**433,176 ms，39 / 44 通过**（「Meting 在线音乐」**7,611 ms**；
+  「文件页缩略图性能」滚动 UI 最大停顿 **145 ms**，门槛 ≤300 ms；「播放书签库」4,619 ms、
+  「播放书签」8,393 ms）。冒烟在载荷里留下 37 个夹具 279,670 B + `smoke-journal.txt`
+  62,044 B + 5 个运行器文件；整个临时解压目录已删除，原 zip / dist 未动。
+- 1.55.0 覆盖安装 → 1.56.0（`/TASKS=fileassoc /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`）：
+  退出码 0，**649 文件 / 258,032,321 B（246.1 MB）**；FileVersion **1.56.0.0**、卸载项
+  DisplayVersion **1.56.0**、ProductVersion
+  `1.56.0+2eb03dfecd4367ee7d2e96a1725dc3fe8b0b81c4`。647 个产品文件与解压载荷逐文件
+  SHA256 一致（另两个是 `unins000.exe` / `unins000.dat`）；桌面快捷方式保留（SHA256
+  `111206686EA2A11A1D33F49E727AB829C5B2C550461E26AD0905D61C3B468ABD`），开始菜单 2 项，
+  52 种文件关联候选，WER `DumpType=1 / DumpCount=3`；AppData 安装前后均为 **407 文件 /
+  149,437,372 B** 零变化。
+- 卸载：退出码 0；安装目录 / 开始菜单 / 卸载项 / `HKCU\Software\Classes\Applications\播放器.exe`
+  全清；WER 键按设计被删，已恢复 `DumpType=1 / DumpCount=3`；AppData **407 / 149,437,372 B
+  零变化**；桌面快捷方式保留且哈希不变。重装 1.56.0：退出码 0，**649 文件 / 257,873,328 B
+  （245.9 MB）**；产品文件仍 **647/647** 与载荷一致，版本、卸载项、开始菜单 2 项、快捷方式
+  哈希不变，52 种候选在安装器后台关联任务落定后核对；WER 为 `DumpType=1 / DumpCount=3`；
+  重装前后 AppData 仍零变化。本机最终安装
+  `1.56.0+2eb03dfecd4367ee7d2e96a1725dc3fe8b0b81c4`；`dist\` 保留 1.53～1.56 共 8 个文件。
+- 真实鼠标 / 高 DPI 人工复核未做；安装目录没有另跑全量冒烟。发版前
+  `dotnet list 播放器.csproj package --vulnerable --include-transitive`：当前源下没有易受攻击
+  的包。
+
 ## [1.55.0] - 2026-12-29
 
 > 桌面歌词外观增强 + 卡拉 OK 扫色：更大而可实时预览的外观面板、底板模式、主副句独立配色；

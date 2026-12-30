@@ -31,6 +31,8 @@ namespace 播放器
             _playback.Stopping += (s, e) => RememberDelays();
             _playback.Stopped += OnPlaybackStopped;
             _playback.ResumeApplied += OnPlaybackResumeApplied;
+            _playback.OpenAtApplied += OnPlaybackOpenAtApplied;
+            _playback.OpenAtRejected += OnPlaybackOpenAtRejected;
         }
 
         /// <summary>马上要打开这一份：先把上一首的进度落盘，再把按文件记住的东西摆好。</summary>
@@ -98,6 +100,18 @@ namespace 播放器
         {
             var name = _playlist.Current?.DisplayName ?? Path.GetFileName(_engine.CurrentPath ?? string.Empty);
             SetStatus($"已从 {TimeFormatter.Format(position)} 继续播放：{name}");
+        }
+
+        private void OnPlaybackOpenAtApplied(object? sender, PlaybackOpenPositionEventArgs e)
+        {
+            SetStatus("已打开并从书签 " + BookmarkTimeText(e.PositionMs) + " 开始播放");
+        }
+
+        private void OnPlaybackOpenAtRejected(object? sender, PlaybackOpenPositionEventArgs e)
+        {
+            SetStatus("书签位置 " + BookmarkTimeText(e.PositionMs) + " 超过当前文件时长 "
+                      + TimeFormatter.FormatWithHours(TimeSpan.FromMilliseconds(Math.Max(0, e.LengthMs)))
+                      + "，已从头播放（书签仍保留）");
         }
 
         // =====================================================================

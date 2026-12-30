@@ -71,6 +71,8 @@ namespace 播放器.Ui
 
         internal bool ApplyEnabledForTest => _applyButton.Enabled;
 
+        internal static string DescribeLyricsKindForTest(LyricHit hit) => DescribeLyricsKind(hit);
+
         private float DpiScale => DeviceDpi / 96f;
 
         private int Scaled(int value) => (int)Math.Round(value * DpiScale);
@@ -268,8 +270,9 @@ namespace 播放器.Ui
 
         private static string DescribeLyricsKind(LyricHit hit)
         {
-            if (!LrcApi.LooksLikeLyrics(hit.Lyrics)) return "无";
+            if (!hit.HasLyrics) return "无";
 
+            if (hit.HasWordTiming) return "逐字";
             return hit.IsSynchronized ? "带时间轴" : "纯文本";
         }
 
@@ -287,7 +290,7 @@ namespace 播放器.Ui
 
             try
             {
-                var hasLyrics = hit != null && LrcApi.LooksLikeLyrics(hit.Lyrics);
+                var hasLyrics = hit != null && hit.HasLyrics;
                 var hasCover = hit != null && !string.IsNullOrWhiteSpace(hit.CoverUrl);
 
                 _useLyrics.Enabled = hasLyrics;
@@ -320,7 +323,7 @@ namespace 播放器.Ui
                 return;
             }
 
-            if (!LrcApi.LooksLikeLyrics(hit.Lyrics))
+            if (!hit.HasLyrics)
             {
                 _preview.Text = "这条候选没有歌词，只能用它的封面。";
                 _summary.Text = string.IsNullOrWhiteSpace(hit.CoverUrl)
@@ -329,7 +332,7 @@ namespace 播放器.Ui
                 return;
             }
 
-            var lines = hit.Lyrics.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var lines = hit.PreviewText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
             var shown = lines.Take(40).ToArray();
             var more = lines.Length > shown.Length;
 
@@ -344,7 +347,7 @@ namespace 播放器.Ui
             var nonEmpty = lines.Count(line => !string.IsNullOrWhiteSpace(line));
 
             _summary.Text = $"共 {nonEmpty} 行 · "
-                            + (hit.IsSynchronized ? "带时间轴" : "纯文本（没有时间轴）")
+                            + (hit.HasWordTiming ? "逐字时间轴" : hit.IsSynchronized ? "带时间轴" : "纯文本（没有时间轴）")
                             + (string.IsNullOrWhiteSpace(hit.CoverUrl) ? " · 无封面" : " · 有封面");
         }
 
@@ -354,7 +357,7 @@ namespace 播放器.Ui
 
             var hit = SelectedForTest;
 
-            var canUseLyrics = _useLyrics.Checked && hit != null && LrcApi.LooksLikeLyrics(hit.Lyrics);
+            var canUseLyrics = _useLyrics.Checked && hit != null && hit.HasLyrics;
             var canUseCover = _useCover.Checked && hit != null && !string.IsNullOrWhiteSpace(hit.CoverUrl);
 
             _applyButton.Enabled = canUseLyrics || canUseCover;
@@ -369,7 +372,7 @@ namespace 播放器.Ui
 
             _result = new Choice(
                 hit,
-                _useLyrics.Checked && LrcApi.LooksLikeLyrics(hit.Lyrics),
+                _useLyrics.Checked && hit.HasLyrics,
                 _useCover.Checked && !string.IsNullOrWhiteSpace(hit.CoverUrl));
 
             DialogResult = DialogResult.OK;
@@ -405,7 +408,7 @@ namespace 播放器.Ui
 
             return new Choice(
                 hit,
-                _useLyrics.Checked && LrcApi.LooksLikeLyrics(hit.Lyrics),
+                _useLyrics.Checked && hit.HasLyrics,
                 _useCover.Checked && !string.IsNullOrWhiteSpace(hit.CoverUrl));
         }
 

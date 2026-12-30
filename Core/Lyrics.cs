@@ -157,20 +157,25 @@ namespace 播放器.Core
 
                 if (line.Words.Count > 0)
                 {
-                    foreach (var word in line.Words)
+                    for (var i = 0; i < line.Words.Count; i++)
                     {
+                        var word = line.Words[i];
                         builder.Append('<');
                         AppendClock(builder, word.Start < TimeSpan.Zero ? TimeSpan.Zero : word.Start);
                         builder.Append('>').Append(word.Text);
-                    }
 
-                    // 末尾给出结束标签：最后一段的 End 不靠解析时重新推一遍也能原样回来。
-                    var last = line.Words[line.Words.Count - 1];
-                    if (last.End > last.Start)
-                    {
-                        builder.Append('<');
-                        AppendClock(builder, last.End);
-                        builder.Append('>');
+                        // 解析器默认拿下一段开始当本段结束。只有下一个标签能表达时原样延续；
+                        // 中间段短于下一段开始（或最后一段是零时长）时，补一个结束标签，
+                        // 否则缓存往返会把这段的结束时间改成下一段开始。
+                        var end = word.End < word.Start ? word.Start : word.End;
+                        var isLast = i == line.Words.Count - 1;
+
+                        if (isLast || end < line.Words[i + 1].Start)
+                        {
+                            builder.Append('<');
+                            AppendClock(builder, end < TimeSpan.Zero ? TimeSpan.Zero : end);
+                            builder.Append('>');
+                        }
                     }
                 }
                 else
@@ -182,6 +187,27 @@ namespace 播放器.Core
             }
 
             return builder.ToString();
+        }
+
+        /// <summary>
+        /// 用合并后的带时间轴行构造文档（在线逐字歌词与行级歌词合并时用）。
+        /// 元数据沿用 <paramref name="metadata"/>，正文一定带时间轴，所以 PlainText 为空。
+        /// </summary>
+        internal static LyricsDocument FromTimedLines(
+            IEnumerable<LyricLine> lines, LyricsDocument metadata, string? source = null)
+        {
+            var array = lines.ToArray();
+            if (array.Length == 0) return Empty;
+
+            return new LyricsDocument(
+                array,
+                string.Empty,
+                metadata.Offset,
+                metadata.Title,
+                metadata.Artist,
+                metadata.Album,
+                metadata.CreatedBy,
+                source ?? metadata.Source);
         }
 
         /// <summary>写一个不带括号的时间值（<c>mm:ss.fff</c>，满一小时带小时段）。</summary>

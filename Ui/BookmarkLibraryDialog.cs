@@ -8,6 +8,42 @@ using 播放器.Core;
 
 namespace 播放器.Ui
 {
+    /// <summary>书签库窗口向主窗体请求的动作；窗口本身不读盘、不直接改书签。</summary>
+    internal sealed class BookmarkLibraryActions
+    {
+        internal BookmarkLibraryActions(
+            Func<PlaybackBookmarkKey, bool> editNote,
+            Func<PlaybackBookmarkKey, bool> editTime,
+            Func<PlaybackBookmarkKey, bool> open,
+            Func<IReadOnlyList<PlaybackBookmarkKey>, bool> delete,
+            Func<bool> undoDelete,
+            Action import,
+            Action export)
+        {
+            EditNote = editNote ?? throw new ArgumentNullException(nameof(editNote));
+            EditTime = editTime ?? throw new ArgumentNullException(nameof(editTime));
+            Open = open ?? throw new ArgumentNullException(nameof(open));
+            Delete = delete ?? throw new ArgumentNullException(nameof(delete));
+            UndoDelete = undoDelete ?? throw new ArgumentNullException(nameof(undoDelete));
+            Import = import ?? throw new ArgumentNullException(nameof(import));
+            Export = export ?? throw new ArgumentNullException(nameof(export));
+        }
+
+        internal Func<PlaybackBookmarkKey, bool> EditNote { get; }
+
+        internal Func<PlaybackBookmarkKey, bool> EditTime { get; }
+
+        internal Func<PlaybackBookmarkKey, bool> Open { get; }
+
+        internal Func<IReadOnlyList<PlaybackBookmarkKey>, bool> Delete { get; }
+
+        internal Func<bool> UndoDelete { get; }
+
+        internal Action Import { get; }
+
+        internal Action Export { get; }
+    }
+
     /// <summary>
     /// 跨文件的播放书签库（1.53.0）。
     /// <para>
@@ -20,9 +56,7 @@ namespace 播放器.Ui
         private const int DesignWidth = 1080;
         private const int DesignHeight = 560;
 
-        private readonly Func<PlaybackBookmarkKey, bool> _rename;
-        private readonly Func<IReadOnlyList<PlaybackBookmarkKey>, bool> _delete;
-        private readonly Func<PlaybackBookmarkKey, bool> _jump;
+        private readonly BookmarkLibraryActions _actions;
 
         private readonly Label _summary = new Label();
         private readonly TextBox _search = new TextBox();
@@ -32,7 +66,11 @@ namespace 播放器.Ui
         private readonly ListView _list = new ListView();
         private readonly Button _renameButton = new Button();
         private readonly Button _jumpButton = new Button();
+        private readonly Button _editTimeButton = new Button();
         private readonly Button _deleteButton = new Button();
+        private readonly Button _undoButton = new Button();
+        private readonly Button _importButton = new Button();
+        private readonly Button _exportButton = new Button();
         private readonly Button _closeButton = new Button();
 
         private readonly List<PlaybackBookmarkLibraryEntry> _allRows =
@@ -43,19 +81,14 @@ namespace 播放器.Ui
         private BookmarkLibrarySortField _sortField = BookmarkLibrarySortField.FileName;
         private bool _sortDescending;
         private bool _canModify;
-        private string? _jumpablePath;
+        private int _undoCount;
         private bool _refreshing;
         private bool _layingOut;
         private bool _firstView = true;
 
-        internal BookmarkLibraryDialog(
-            Func<PlaybackBookmarkKey, bool> rename,
-            Func<IReadOnlyList<PlaybackBookmarkKey>, bool> delete,
-            Func<PlaybackBookmarkKey, bool> jump)
+        internal BookmarkLibraryDialog(BookmarkLibraryActions actions)
         {
-            _rename = rename ?? throw new ArgumentNullException(nameof(rename));
-            _delete = delete ?? throw new ArgumentNullException(nameof(delete));
-            _jump = jump ?? throw new ArgumentNullException(nameof(jump));
+            _actions = actions ?? throw new ArgumentNullException(nameof(actions));
 
             Text = "播放书签库";
             FormBorderStyle = FormBorderStyle.Sizable;
@@ -92,24 +125,33 @@ namespace 播放器.Ui
             {
                 if (!_refreshing) UpdateButtons();
             };
-            _list.DoubleClick += (s, e) => JumpSelected();
+            _list.DoubleClick += (s, e) => OpenSelected();
 
             _empty.TextAlign = ContentAlignment.MiddleCenter;
 
             _renameButton.Text = "改备注…";
-            _jumpButton.Text = "跳转";
+            _editTimeButton.Text = "改时间…";
+            _jumpButton.Text = "打开并定位";
             _deleteButton.Text = "删除所选…";
+            _undoButton.Text = "撤销删除";
+            _importButton.Text = "导入…";
+            _exportButton.Text = "导出全部…";
             _closeButton.Text = "关闭";
 
             _renameButton.Click += (s, e) => RenameSelected();
-            _jumpButton.Click += (s, e) => JumpSelected();
+            _editTimeButton.Click += (s, e) => EditTimeSelected();
+            _jumpButton.Click += (s, e) => OpenSelected();
             _deleteButton.Click += (s, e) => DeleteSelected();
+            _undoButton.Click += (s, e) => UndoSelected();
+            _importButton.Click += (s, e) => ImportRequested();
+            _exportButton.Click += (s, e) => ExportRequested();
             _closeButton.Click += (s, e) => Close();
 
             Controls.AddRange(new Control[]
             {
                 _summary, _search, _hint, _notice, _list, _empty,
-                _renameButton, _jumpButton, _deleteButton, _closeButton
+                _renameButton, _editTimeButton, _jumpButton, _deleteButton,
+                _undoButton, _importButton, _exportButton, _closeButton
             });
 
             CancelButton = _closeButton;
@@ -125,14 +167,14 @@ namespace 播放器.Ui
         internal void RefreshView(
             IReadOnlyList<PlaybackBookmarkLibraryEntry>? entries,
             bool canModify,
-            string? jumpablePath,
+            int undoCount,
             string? notice)
         {
             if (IsDisposed) return;
 
             var previousKeys = CurrentSelectedKeys();
             _canModify = canModify;
-            _jumpablePath = string.IsNullOrWhiteSpace(jumpablePath) ? null : jumpablePath;
+            _undoCount = Math.Max(0, undoCount);
 
             _notice.Text = notice ?? string.Empty;
             _notice.Visible = _notice.Text.Length > 0;
@@ -222,9 +264,9 @@ namespace 播放器.Ui
 
             _summary.Text = $"共 {_allRows.Count} 条书签 / {BookmarkLibraryView.CountFiles(_allRows)} 个文件；"
                             + $"当前显示 {_rows.Count} 条";
-            _hint.Text = _jumpablePath == null
-                ? "跳转只对当前已加载的本地文件生效；先播放对应文件，再回来选择它的书签。"
-                : "只有选中与当前播放文件相同路径的书签才能跳转；不会切歌、改列表或自动播放。";
+            _hint.Text = "双击或「打开并定位」：已在当前列表的文件会切过去，不在的文件会追加到列表末尾再播放，"
+                         + "并从书签时间开始；当前文件仍只跳转、不重启。撤销删除只撤销本窗口最近一次删除，"
+                         + "仅在本次运行内有效。";
             _empty.Text = _allRows.Count == 0
                 ? "还没有可显示的播放书签。播放本地文件时按 Ctrl+B 可以添加。"
                 : "当前搜索没有匹配的书签。";
@@ -266,26 +308,36 @@ namespace 播放器.Ui
         {
             var selected = SelectedEntries();
             var one = selected.Count == 1;
-            var jumpable = one && _jumpablePath != null &&
-                           string.Equals(selected[0].FilePath, _jumpablePath, StringComparison.OrdinalIgnoreCase);
 
             _renameButton.Enabled = one && _canModify;
-            _jumpButton.Enabled = jumpable;
+            _editTimeButton.Enabled = one && _canModify;
+            _jumpButton.Enabled = one;
             _deleteButton.Enabled = selected.Count > 0 && _canModify;
+            _undoButton.Enabled = _undoCount > 0 && _canModify;
+            _undoButton.Text = _undoCount > 0 ? $"撤销删除（{_undoCount}）" : "撤销删除";
+            _importButton.Enabled = _canModify;
+            _exportButton.Enabled = _canModify && _allRows.Count > 0;
         }
 
         private void RenameSelected()
         {
             var selected = SelectedEntries();
             if (selected.Count != 1 || !_renameButton.Enabled) return;
-            _rename(selected[0].Key);
+            _actions.EditNote(selected[0].Key);
         }
 
-        private void JumpSelected()
+        private void EditTimeSelected()
+        {
+            var selected = SelectedEntries();
+            if (selected.Count != 1 || !_editTimeButton.Enabled) return;
+            _actions.EditTime(selected[0].Key);
+        }
+
+        private void OpenSelected()
         {
             var selected = SelectedEntries();
             if (selected.Count != 1 || !_jumpButton.Enabled) return;
-            _jump(selected[0].Key);
+            _actions.Open(selected[0].Key);
         }
 
         private void DeleteSelected()
@@ -294,7 +346,44 @@ namespace 播放器.Ui
             if (selected.Count == 0 || !_deleteButton.Enabled) return;
 
             IReadOnlyList<PlaybackBookmarkKey> keys = selected.Select(entry => entry.Key).ToArray();
-            _delete(keys);
+            _actions.Delete(keys);
+        }
+
+        private void UndoSelected()
+        {
+            if (!_undoButton.Enabled) return;
+            _actions.UndoDelete();
+        }
+
+        private void ImportRequested()
+        {
+            if (!_importButton.Enabled) return;
+            _actions.Import();
+        }
+
+        private void ExportRequested()
+        {
+            if (!_exportButton.Enabled) return;
+            _actions.Export();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.Z) && _list.Focused)
+            {
+                HandleUndoShortcut(listFocused: true);
+                return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>Ctrl+Z 只在列表有焦点时走书签撤销；搜索框等输入控件保留自己的撤销。</summary>
+        private bool HandleUndoShortcut(bool listFocused)
+        {
+            if (!listFocused) return false;
+            if (_undoButton.Enabled) UndoSelected();
+            return true;
         }
 
         private void SortByColumn(int column)
@@ -334,7 +423,11 @@ namespace 播放器.Ui
             _list.BackColor = palette.ListBack;
             _list.ForeColor = palette.ListFore;
 
-            foreach (var button in new[] { _renameButton, _jumpButton, _deleteButton, _closeButton })
+            foreach (var button in new[]
+                     {
+                         _renameButton, _editTimeButton, _jumpButton, _deleteButton,
+                         _undoButton, _importButton, _exportButton, _closeButton
+                     })
             {
                 button.FlatStyle = FlatStyle.Flat;
                 button.BackColor = palette.MenuBack;
@@ -388,7 +481,9 @@ namespace 播放器.Ui
                     Scaled(25), TextRenderer.MeasureText("搜索播放书签", Font).Height + Scaled(8));
                 var widths = new[]
                 {
-                    ButtonWidth("改备注…"), ButtonWidth("跳转"), ButtonWidth("删除所选…"), ButtonWidth("关闭")
+                    ButtonWidth("打开并定位"), ButtonWidth("改备注…"), ButtonWidth("改时间…"),
+                    ButtonWidth("删除所选…"), ButtonWidth("撤销删除（0000）"), ButtonWidth("导入…"),
+                    ButtonWidth("导出全部…"), ButtonWidth("关闭")
                 };
                 var buttonsWidth = widths.Sum() + gap * (widths.Length - 1);
 
@@ -430,9 +525,13 @@ namespace 播放器.Ui
                     right -= widths[i];
                     var button = i switch
                     {
-                        0 => _renameButton,
-                        1 => _jumpButton,
-                        2 => _deleteButton,
+                        0 => _jumpButton,
+                        1 => _renameButton,
+                        2 => _editTimeButton,
+                        3 => _deleteButton,
+                        4 => _undoButton,
+                        5 => _importButton,
+                        6 => _exportButton,
                         _ => _closeButton
                     };
 
@@ -490,7 +589,15 @@ namespace 播放器.Ui
 
         internal Button JumpButtonForTest => _jumpButton;
 
+        internal Button EditTimeButtonForTest => _editTimeButton;
+
         internal Button DeleteButtonForTest => _deleteButton;
+
+        internal Button UndoButtonForTest => _undoButton;
+
+        internal Button ImportButtonForTest => _importButton;
+
+        internal Button ExportButtonForTest => _exportButton;
 
         internal Button CloseButtonForTest => _closeButton;
 
@@ -521,6 +628,8 @@ namespace 播放器.Ui
 
         internal void SortByColumnForTest(int column) => SortByColumn(column);
 
-        internal void DoubleClickSelectionForTest() => JumpSelected();
+        internal void DoubleClickSelectionForTest() => OpenSelected();
+
+        internal bool HandleUndoShortcutForTest(bool listFocused) => HandleUndoShortcut(listFocused);
     }
 }

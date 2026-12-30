@@ -50,9 +50,9 @@ namespace SmokeTest
                                            library.RowsForTest.Any(row => row.FilePath == missing &&
                                                                           row.Bookmark.Note == "旧文件") &&
                                            library.SummaryForTest == "共 4 条书签 / 3 个文件；当前显示 4 条" &&
-                                           !library.JumpButtonForTest.Enabled &&
+                                           library.JumpButtonForTest.Enabled &&
                                            form.BookmarkLibraryDialogForTest == library,
-                        "书签库主窗体：无播放时打不开、没列离线旧文件，或跳转在无媒体时可用了"))
+                        "书签库主窗体：无播放时打不开、没列离线旧文件，或选中单条时打开并定位没有启用"))
                     return false;
 
                 int IndexOf(PlaybackBookmarkKey key) =>
@@ -222,6 +222,7 @@ namespace SmokeTest
                     return false;
 
                 // 反向删除：从原单文件窗口删一条新增，书签库那个文件的清单立即少一条。
+                var undoBeforeSingleDelete = form.BookmarkLibraryUndoCountForTest;
                 var extra = form.Bookmarks.Add(wavA, 15000, "只为反向删除").Bookmark!;
                 form.RefreshBookmarksUi();
                 PumpMessages(50);
@@ -238,37 +239,59 @@ namespace SmokeTest
                         "书签库主窗体：原单文件窗口删除后，书签库没有同步移除，或列表数量不一致"))
                     return false;
 
-                // 非当前文件：按钮禁用、双击不能切歌 / 加载文件 / 改列表。
+                if (!BookmarkLibraryCheck(undoBeforeSingleDelete == 2 &&
+                                           form.BookmarkLibraryUndoCountForTest == undoBeforeSingleDelete,
+                        "书签库主窗体：单文件窗口里的删除被记成书签库可撤销删除，或改掉了原来的撤销批"))
+                    return false;
+
+                // 书签库不再要求书签属于当前文件：单条选中就可打开并定位。
                 var b2 = form.Bookmarks.Add(wavB, 8000, "B 当前之外").Bookmark!;
+                var missing2 = Path.Combine(root, "gone", "missing2.wav");
+                var ghost2 = form.Bookmarks.Add(missing2, 9000, "旧文件二").Bookmark!;
                 form.RefreshBookmarksUi();
                 PumpMessages(50);
                 var b2Key = new PlaybackBookmarkKey(wavB, b2.Id);
+                var ghost2Key = new PlaybackBookmarkKey(missing2, ghost2.Id);
                 library.SelectRowsForTest(IndexOf(b2Key));
 
-                if (!BookmarkLibraryCheck(!library.JumpButtonForTest.Enabled &&
-                                           library.RowsForTest.Count == 3,
-                        "书签库主窗体：非当前文件的书签仍启用跳转，或新增的其他文件行不见"))
+                if (!BookmarkLibraryCheck(library.JumpButtonForTest.Enabled &&
+                                           library.RowsForTest.Count == 4,
+                        "书签库主窗体：非当前文件的书签没有启用打开并定位，或新增的其他文件行不见"))
                     return false;
 
                 var listCountBefore = form.Playlist.Count;
-                var directJump = form.JumpToLibraryBookmark(b2Key);
+                var missingOpen = form.OpenLibraryBookmark(ghost2Key);
 
-                if (!BookmarkLibraryCheck(!directJump &&
-                                           form.StatusText.Contains("不属于当前文件", StringComparison.Ordinal) &&
+                if (!BookmarkLibraryCheck(!missingOpen &&
+                                           form.StatusText.Contains("不在了或无法访问", StringComparison.Ordinal) &&
                                            string.Equals(form.Engine.CurrentPath, wavA, StringComparison.OrdinalIgnoreCase) &&
                                            form.Playlist.Count == listCountBefore &&
-                                           !library.JumpButtonForTest.Enabled,
-                        "书签库主窗体：绕过按钮直接要求跳旧文件书签时，主窗体没有明确拒绝或仍影响了当前播放"))
+                                           form.Bookmarks.List(missing2).Count == 1,
+                        "书签库主窗体：缺失文件的书签仍打开 / 改列表 / 换歌，或把书签吞掉了"))
                     return false;
 
-                library.DoubleClickSelectionForTest();
-                PumpMessages(150);
+                // 给 wavB 记一个更早的续播位置：书签位置 8 秒必须压过它，不能恢复到 20 秒。
+                form.History.Record(wavB, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30));
+                var oldResume = form.Settings.ResumePlayback;
+                form.Settings.ResumePlayback = true;
+                var depthBeforeOpen = form.PlaylistUndoDepthForTest;
+                var switched = form.OpenLibraryBookmark(b2Key);
 
-                if (!BookmarkLibraryCheck(
-                        string.Equals(form.Engine.CurrentPath, wavA, StringComparison.OrdinalIgnoreCase) &&
-                        form.Playlist.Count == listCountBefore &&
-                        form.Engine.State == PlayerState.Playing,
-                    "书签库主窗体：双击非当前文件的书签却换歌 / 载入文件 / 改好了播放列表"))
+                if (!PumpUntil(() => form.Engine.HasMedia && form.Engine.State == PlayerState.Playing &&
+                                     form.Engine.Length > 0 &&
+                                     string.Equals(form.Engine.CurrentPath, wavB, StringComparison.OrdinalIgnoreCase) &&
+                                     Math.Abs(form.Engine.Time - 8000) <= 1500, 5000))
+                {
+                    Log(44, "书签库主窗体：从书签打开列表内的文件没有切歌并定位（"
+                            + $"位置 {form.Engine.Time}，状态 {form.Engine.State}，文件 {form.Engine.CurrentPath}）");
+                    return false;
+                }
+
+                form.Settings.ResumePlayback = oldResume;
+
+                if (!BookmarkLibraryCheck(switched && form.Playlist.Count == listCountBefore &&
+                                           form.PlaylistUndoDepthForTest == depthBeforeOpen,
+                        "书签库主窗体：打开已在列表里的文件多加了列表项 / 撤销步骤"))
                     return false;
 
                 // 暂停时从书签库跳到当前文件的保存毫秒值：保持暂停，不切列表项。
@@ -283,7 +306,7 @@ namespace SmokeTest
                 form.Engine.SeekTo(1000);
                 PumpUntil(() => Math.Abs(form.Engine.Time - 1000) <= 1800, 8000);
                 PumpMessages(50);
-                library.SelectRowsForTest(IndexOf(a1Key));
+                library.SelectRowsForTest(IndexOf(b2Key));
 
                 if (!PumpUntil(() => library.JumpButtonForTest.Enabled, 5000))
                 {
@@ -293,63 +316,90 @@ namespace SmokeTest
 
                 library.JumpButtonForTest.PerformClick();
 
-                if (!PumpUntil(() => Math.Abs(form.Engine.Time - 12000) <= 1800, 10000) ||
+                if (!PumpUntil(() => Math.Abs(form.Engine.Time - 8000) <= 1800, 10000) ||
                     form.Engine.State != PlayerState.Paused ||
-                    !string.Equals(form.Engine.CurrentPath, wavA, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(form.Engine.CurrentPath, wavB, StringComparison.OrdinalIgnoreCase))
                 {
-                    Log(44, "书签库主窗体：从书签库跳转没有到保存位置，或把暂停变成播放 / 换了文件"
+                    Log(44, "书签库主窗体：暂停时从书签库跳转没有到保存位置，或把暂停变成播放 / 换了文件"
                             + $"（位置 {form.Engine.Time}，状态 {form.Engine.State}，文件 {form.Engine.CurrentPath}）");
                     return false;
                 }
 
-                // 切到第二个文件：书签库保留所有行和选择，只重新计算跳转；停止也不清书签库。
-                form.Engine.Play();
-                var playlistIndexB = form.Playlist.Items.ToList()
-                    .FindIndex(item => string.Equals(item.FilePath, wavB, StringComparison.OrdinalIgnoreCase));
-                form.Playback.PlayIndex(playlistIndexB);
-
-                if (!PumpUntil(() => form.Engine.HasMedia && form.Engine.State == PlayerState.Playing &&
-                                     string.Equals(form.Engine.CurrentPath, wavB, StringComparison.OrdinalIgnoreCase) &&
-                                     form.Engine.Length > 0, 15000))
-                {
-                    Log(44, "书签库主窗体：没有切到第二个测试文件");
-                    return false;
-                }
-
-                if (!BookmarkLibraryCheck(library.RowsForTest.Count == 3 &&
-                                           library.SelectedKeysForTest.Count == 1 &&
-                                           library.SelectedKeysForTest[0] == a1Key &&
-                                           !library.JumpButtonForTest.Enabled &&
-                                           single.RowsForTest.Count == 1 &&
-                                           single.RowsForTest[0].Id == b2.Id,
-                        "书签库主窗体：换歌后书签库丢了旧文件的行 / 选择，或原单文件窗口没有切到当前文件的书签"))
-                    return false;
-
-                library.SelectRowsForTest(IndexOf(b2Key));
-
-                if (!PumpUntil(() => library.JumpButtonForTest.Enabled &&
-                                     library.SelectedKeysForTest.Count == 1 &&
-                                     library.SelectedKeysForTest[0] == b2Key, 10000))
-                {
-                    Log(44, "书签库主窗体：切到第二个文件后选它的书签，跳转没有启用");
-                    return false;
-                }
-
+                // 停止后书签库保留旧文件行和选择，打开并定位对选中的那一条仍然可用。
                 form.Playback.Stop();
                 PumpMessages(120);
 
                 if (!BookmarkLibraryCheck(form.Engine.State == PlayerState.Stopped &&
                                            !form.Engine.HasMedia &&
-                                           library.RowsForTest.Count == 3 &&
+                                           library.RowsForTest.Count == 4 &&
                                            library.SelectedKeysForTest.Count == 1 &&
                                            library.SelectedKeysForTest[0] == b2Key &&
-                                           !library.JumpButtonForTest.Enabled &&
+                                           library.JumpButtonForTest.Enabled &&
                                            form.MenuOpenBookmarkLibrary != null &&
                                            form.MenuOpenBookmarkLibrary.Enabled,
-                        "书签库主窗体：停止后清掉了书签库的旧文件行 / 选择，或没有禁用跳转，或菜单也失效"))
+                        "书签库主窗体：停止后清掉了书签库的旧文件行 / 选择，或没有保留打开并定位，或菜单也失效"))
                     return false;
 
-                Log(44, "书签库主窗体正常：无播放可管理全部旧文件；未加载 / 离线文件能改并真实落盘；批量删除只删所选的路径 + ID；与单文件窗口双向同步；非当前不能跳或双击切歌；当前文件暂停跳转保持暂停；换歌 / 停止只更新跳转，不清全库");
+                // 不在当前列表的文件：追加到模型末尾再播放并定位，只多一个播放列表撤销步骤。
+                var wavC = Path.Combine(root, "three.wav");
+                WriteWav(wavC, seconds: 30, frequency: 660);
+                var c1 = form.Bookmarks.Add(wavC, 5000, "C 不在列表").Bookmark!;
+                form.RefreshBookmarksUi();
+                PumpMessages(50);
+                var c1Key = new PlaybackBookmarkKey(wavC, c1.Id);
+                library.SelectRowsForTest(IndexOf(c1Key));
+                var countBeforeAppend = form.Playlist.Count;
+                var depthBeforeAppend = form.PlaylistUndoDepthForTest;
+                var appended = form.OpenLibraryBookmark(c1Key);
+
+                if (!PumpUntil(() => form.Engine.HasMedia && form.Engine.State == PlayerState.Playing &&
+                                     form.Engine.Length > 0 &&
+                                     string.Equals(form.Engine.CurrentPath, wavC, StringComparison.OrdinalIgnoreCase) &&
+                                     Math.Abs(form.Engine.Time - 5000) <= 1500, 4000))
+                {
+                    Log(44, "书签库主窗体：不在列表里的书签没有追加并播放定位（"
+                            + $"位置 {form.Engine.Time}，状态 {form.Engine.State}，文件 {form.Engine.CurrentPath}）");
+                    return false;
+                }
+
+                if (!BookmarkLibraryCheck(appended &&
+                                           form.Playlist.Count == countBeforeAppend + 1 &&
+                                           string.Equals(
+                                               form.Playlist.Items[form.Playlist.Items.Count - 1].FilePath,
+                                               wavC, StringComparison.OrdinalIgnoreCase) &&
+                                           form.PlaylistUndoDepthForTest == depthBeforeAppend + 1,
+                        "书签库主窗体：不在列表的书签没有追加到模型末尾，或没有只记一步播放列表撤销"))
+                    return false;
+
+                // 越界书签从另一首文件打开：不执行越界 seek，从头播放，书签仍保留。
+                var aOut = form.Bookmarks.Add(wavA, 45000, "A 越界").Bookmark!;
+                form.RefreshBookmarksUi();
+                PumpMessages(50);
+                var aOutKey = new PlaybackBookmarkKey(wavA, aOut.Id);
+                library.SelectRowsForTest(IndexOf(aOutKey));
+                var openedOutOfRange = form.OpenLibraryBookmark(aOutKey);
+
+                if (!PumpUntil(() => form.Engine.HasMedia && form.Engine.State == PlayerState.Playing &&
+                                     form.Engine.Length > 0 &&
+                                     string.Equals(form.Engine.CurrentPath, wavA, StringComparison.OrdinalIgnoreCase),
+                             15000))
+                {
+                    Log(44, "书签库主窗体：打开越界书签的文件失败，或没有开始播放");
+                    return false;
+                }
+
+                PumpUntil(() => form.StatusText.Contains("已从头播放", StringComparison.Ordinal), 5000);
+
+                if (!BookmarkLibraryCheck(openedOutOfRange &&
+                                           form.StatusText.Contains("超过当前文件时长", StringComparison.Ordinal) &&
+                                           form.StatusText.Contains("已从头播放", StringComparison.Ordinal) &&
+                                           form.Engine.Time < 5000 &&
+                                           form.Bookmarks.List(wavA).Any(row => row.Id == aOut.Id),
+                        "书签库主窗体：越界书签仍执行跳转 / 没说明 / 没从头播放 / 丢书签（"
+                        + form.StatusText + "）"))
+                    return false;
+
+                Log(44, "书签库主窗体正常：无播放可管理全部旧文件；离线文件可改；批量删除 / 撤销与单文件窗口同步；任意单条书签可打开并定位；列表内切歌、书签位置压过续播记忆；不在列表追加末尾且只记一步撤销；缺失文件不改状态；暂停跳当前文件保持暂停；越界从头播放并保留书签；停止不清全库");
                 return true;
             }
             finally

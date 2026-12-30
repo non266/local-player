@@ -42,19 +42,39 @@ namespace 播放器.Core
         /// <summary>批量搜索结果里的一条候选。</summary>
         public sealed class LyricHit
         {
-            public LyricHit(string? id, string? title, string? artist, string? lyrics, string? coverUrl = null)
+            public LyricHit(
+                string? id, string? title, string? artist, string? lyrics, string? coverUrl = null,
+                string? wordLyrics = null)
             {
                 Id = id ?? string.Empty;
                 Title = title ?? string.Empty;
                 Artist = artist ?? string.Empty;
                 Lyrics = lyrics ?? string.Empty;
                 CoverUrl = string.IsNullOrWhiteSpace(coverUrl) ? null : coverUrl.Trim();
+                WordLyrics = string.IsNullOrWhiteSpace(wordLyrics) ? null : wordLyrics;
+                HasWordTiming = LxLyrics.HasWordTiming(WordLyrics);
             }
 
             public string Id { get; }
             public string Title { get; }
             public string Artist { get; }
             public string Lyrics { get; }
+
+            /// <summary>
+            /// 候选附带的可选逐字歌词（LrcApi 扩展的 <c>lxlyric</c>，LX Music 格式）。
+            /// 没有 / 空时仍按普通 LRC 候选处理。
+            /// </summary>
+            public string? WordLyrics { get; }
+
+            /// <summary>候选里的 LX 逐字歌词是否至少有一行可用的词时间。</summary>
+            public bool HasWordTiming { get; }
+
+            /// <summary>行级 LRC 或逐字歌词至少有一样可用。</summary>
+            public bool HasLyrics => LrcApi.LooksLikeLyrics(Lyrics) || HasWordTiming;
+
+            /// <summary>预览用文字：优先行级 LRC；只有逐字时去掉时间标签后的可见文字。</summary>
+            public string PreviewText =>
+                string.IsNullOrWhiteSpace(Lyrics) ? LxLyrics.ToPlainText(WordLyrics) : Lyrics;
 
             /// <summary>
             /// 这条结果附带的封面地址（字段名是 <c>cover</c>）。
@@ -67,7 +87,8 @@ namespace 播放器.Core
             public string? CoverUrl { get; }
 
             /// <summary>这条候选是否带时间轴（<c>[mm:ss.xx]</c>）。</summary>
-            public bool IsSynchronized => Lyrics.Contains('[') && Lyrics.Contains(']');
+            public bool IsSynchronized =>
+                (Lyrics.Contains('[') && Lyrics.Contains(']')) || HasWordTiming;
         }
 
         /// <summary>一次查找的结果：拿到的东西 + 一句给人看的话。</summary>

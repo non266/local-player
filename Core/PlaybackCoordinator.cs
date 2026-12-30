@@ -93,6 +93,12 @@ namespace 播放器.Core
         /// <summary>排定的续播位置（还没等到"媒体播起来 + 总时长已知"）。</summary>
         private TimeSpan? _pendingResume;
 
+        /// <summary>
+        /// 待定位是不是一次显式的「打开到某个时间」（书签）：这种定位要校验时长，
+        /// 成功后走 OpenAtApplied，而不是普通的续播 ResumeApplied。
+        /// </summary>
+        private bool _pendingSeekIsExplicit;
+
         /// <summary>网络路径的存在性探测（默认在线程池里做 <c>File.Exists</c>；测试可替换）。</summary>
         private Func<string, Task<bool>> _pathProbe = DefaultPathProbe;
 
@@ -169,7 +175,8 @@ namespace 播放器.Core
                 bool allowFallback,
                 bool suppressResume,
                 bool suppressTrail,
-                PlaylistItem? backTarget)
+                PlaylistItem? backTarget,
+                TimeSpan? openAt)
             {
                 Generation = generation;
                 Index = index;
@@ -178,6 +185,7 @@ namespace 播放器.Core
                 SuppressResume = suppressResume;
                 SuppressTrail = suppressTrail;
                 BackTarget = backTarget;
+                OpenAt = openAt;
             }
 
             public int Generation { get; }
@@ -196,6 +204,9 @@ namespace 播放器.Core
 
             /// <summary>这次请求是回退到哪一项；只有真的打开它才提交游标。</summary>
             public PlaylistItem? BackTarget { get; }
+
+            /// <summary>显式打开到某个时间（书签）：只对这次请求的目标项生效。</summary>
+            public TimeSpan? OpenAt { get; }
 
             /// <summary>这一轮有没有把条目标成"打不开"（标过就要刷列表）。</summary>
             public bool Marked { get; set; }
@@ -282,6 +293,12 @@ namespace 播放器.Core
         /// <summary>续播定位真的发出去了（宿主说一句"已从 … 继续播放"）。</summary>
         public event EventHandler<TimeSpan>? ResumeApplied;
 
+        /// <summary>PlayIndexAt 指定的定位已经生效（书签打开成功）。</summary>
+        public event EventHandler<PlaybackOpenPositionEventArgs>? OpenAtApplied;
+
+        /// <summary>PlayIndexAt 指定的定位超过当前媒体时长，没有执行（从头播放）。</summary>
+        public event EventHandler<PlaybackOpenPositionEventArgs>? OpenAtRejected;
+
         public PlaybackQueue Queue => _queue;
 
         /// <summary>
@@ -317,7 +334,22 @@ namespace 播放器.Core
         /// </summary>
         public void PlayIndex(int index, bool keepCurrent = false, bool allowFallback = true) =>
             StartPlayRequest(index, keepCurrent, allowFallback, suppressResume: false,
-                suppressTrail: false, backTarget: null);
+                suppressTrail: false, backTarget: null, openAt: null);
+
+        /// <summary>
+        /// 打开指定索引并从 <paramref name="position"/> 开始：给书签「打开并定位」用。
+        /// 不自动顺延（明确点开的那一项打不开就停在这一项）；定位只等真正播起来、
+        /// 总时长已知后生效，并优先于该文件的续播记忆。
+        /// </summary>
+        public bool PlayIndexAt(int index, TimeSpan position)
+        {
+            if (_playlist.Count == 0 || index < 0 || index >= _playlist.Count) return false;
+            if (position < TimeSpan.Zero) return false;
+
+            StartPlayRequest(index, keepCurrent: false, allowFallback: false, suppressResume: false,
+                suppressTrail: false, backTarget: null, openAt: position);
+            return true;
+        }
 
         /// <summary>
         /// 开始一轮"放这一项（打不开就顺延）"。网络位置不在这里查磁盘：
@@ -329,16 +361,24 @@ namespace 播放器.Core
             bool allowFallback,
             bool suppressResume,
             bool suppressTrail,
-            PlaylistItem? backTarget)
+            PlaylistItem? backTarget,
+            TimeSpan? openAt = null)
         {
             if (_playlist.Count == 0) return;
             if (index < 0 || index >= _playlist.Count) index = 0;
+
+            // 还没生效的显式书签定位属于上一轮请求；新的一轮一来就作废，不能落到别的媒体上。
+            if (_pendingSeekIsExplicit)
+            {
+                _pendingResume = null;
+                _pendingSeekIsExplicit = false;
+            }
 
             // 上一轮还在后台探测的路径作废：用户已经换了目标（或同一项又点了一次）。
             _pendingProbe = null;
 
             var run = new PlayRun(++_playGeneration, index, keepCurrent, allowFallback,
-                suppressResume, suppressTrail, backTarget);
+                suppressResume, suppressTrail, backTarget, openAt);
 
             PlayFrom(run, 0);
         }
@@ -413,8 +453,22 @@ namespace 播放器.Core
             try
             {
                 // 排定这一首的续播位置（等媒体真的播起来、总时长已知才 seek）。
-                if (run.SuppressResume) _pendingResume = null;
-                else ScheduleResume(item.FilePath);
+                if (run.SuppressResume)
+                {
+                    _pendingResume = null;
+                    _pendingSeekIsExplicit = false;
+                }
+                else
+                {
+                    ScheduleResume(item.FilePath);
+                }
+
+                // 书签「打开并定位」：只对请求的目标项生效，并压过该文件的续播记忆。
+                if (run.OpenAt.HasValue && candidate == run.Index)
+                {
+                    _pendingResume = run.OpenAt;
+                    _pendingSeekIsExplicit = true;
+                }
 
                 // 插播（「下一首播放」）刻意不动列表当前项：播完还要回到原来的位置继续。
                 if (!run.KeepCurrent) _playlist.SetCurrent(candidate);
@@ -885,6 +939,7 @@ namespace 播放器.Core
 
             _engine.Stop();
             _pendingResume = null;
+            _pendingSeekIsExplicit = false;
             _consecutiveErrors = 0;
             _activeItem = null;
             _trail.Reset();
@@ -937,16 +992,25 @@ namespace 播放器.Core
             StartPlayRequest(_playlist.CurrentIndex, keepCurrent: false, allowFallback: true,
                 suppressResume: true, suppressTrail: true, backTarget: null);
             _pendingResume = null;
+            _pendingSeekIsExplicit = false;
             return true;
         }
 
         /// <summary>关掉「记住播放进度」时把排着的续播位置丢掉。</summary>
-        public void ClearPendingResume() => _pendingResume = null;
+        public void ClearPendingResume()
+        {
+            _pendingResume = null;
+            _pendingSeekIsExplicit = false;
+        }
 
         /// <summary>
         /// 直接排一个续播位置（按文件记忆之外的一次性定位，例如换画面旋转后重载回原处）。
         /// </summary>
-        public void ScheduleResumeAt(TimeSpan? position) => _pendingResume = position;
+        public void ScheduleResumeAt(TimeSpan? position)
+        {
+            _pendingResume = position;
+            _pendingSeekIsExplicit = false;
+        }
 
         /// <summary>
         /// 界面计时器每一拍调一次：续播定位 + A-B 回跳。
@@ -1008,6 +1072,7 @@ namespace 播放器.Core
         private void ScheduleResume(string filePath)
         {
             _pendingResume = null;
+            _pendingSeekIsExplicit = false;
 
             if (!_settings.ResumePlayback) return;
 
@@ -1026,11 +1091,32 @@ namespace 播放器.Core
             if (engineLength <= 0) return;
 
             var target = _pendingResume.Value;
+            var explicitSeek = _pendingSeekIsExplicit;
             _pendingResume = null;
+            _pendingSeekIsExplicit = false;
+
+            var path = _engine.CurrentPath ?? _playlist.Current?.FilePath ?? string.Empty;
+
+            if (explicitSeek && target.TotalMilliseconds >= engineLength)
+            {
+                OpenAtRejected?.Invoke(this,
+                    new PlaybackOpenPositionEventArgs(
+                        path, (long)target.TotalMilliseconds, engineLength));
+                return;
+            }
 
             _engine.SeekTo((long)target.TotalMilliseconds);
 
-            ResumeApplied?.Invoke(this, target);
+            if (explicitSeek)
+            {
+                OpenAtApplied?.Invoke(this,
+                    new PlaybackOpenPositionEventArgs(
+                        path, (long)target.TotalMilliseconds, engineLength));
+            }
+            else
+            {
+                ResumeApplied?.Invoke(this, target);
+            }
         }
     }
 }

@@ -201,6 +201,13 @@ namespace 播放器
                 };
             }
 
+            // 书签路径变了，之前那次删除的撤销快照可能指向旧路径，直接作废，避免撤回到旧位置。
+            if (bookmarkMigration.Ok &&
+                (bookmarkMigration.MovedFiles > 0 || bookmarkMigration.MergedFiles > 0))
+            {
+                _libraryBookmarkUndo = null;
+            }
+
             var parts = new List<string>
             {
                 "已重新定位 " + applied + " 项（Ctrl+Z 可撤销）"

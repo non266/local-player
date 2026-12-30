@@ -577,7 +577,7 @@ Assert-Contains "CHANGELOG.md" $changelog "跨文件播放书签库" "CHANGELOG 
 
 # 1.54.0：Meting 标题与歌手在启动恢复、m3u / 歌单库重载后保留。
 Assert-Contains "README.md" $readme "Meting 标题与歌手恢复（1.54.0）" "README 要写 1.54.0 的 Meting 标题 / 歌手恢复"
-Assert-Contains "README.md" $readme "local-player/1.55" "README 要写 1.55.0 的 Meting User-Agent 版本"
+Assert-Contains "README.md" $readme "local-player/1.56" "README 要写 1.56.0 的 Meting User-Agent 版本"
 Assert-Absent "README.md" $readme "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
 Assert-Contains "docs\介绍.md" $intro "Meting 标题与歌手恢复（1.54.0）" "介绍要写 1.54.0 的 Meting 标题 / 歌手恢复"
 Assert-Absent "docs\介绍.md" $intro "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
@@ -600,6 +600,19 @@ Assert-Contains "docs\维护手册.md" $manual "B77" "维护手册要补 B77"
 Assert-Contains "CHANGELOG.md" $changelog "1.55.0" "CHANGELOG 要写 1.55.0"
 Assert-Contains "CHANGELOG.md" $changelog "7 组 / 107 项" "CHANGELOG 要写 1.55.0 的设置数量"
 Assert-Contains "CHANGELOG.md" $changelog "local-player/1.55" "CHANGELOG 要写 1.55.0 的 UA"
+
+# 1.56.0：播放书签库二期（打开并定位 / 改时间 / 撤销 / 导入导出）+ LrcApi 逐字歌词扩展。
+Assert-Contains "README.md" $readme "播放书签库二期（1.56.0）" "README 要写 1.56.0 的书签库二期"
+Assert-Contains "README.md" $readme "LrcApi 逐字歌词（1.56.0）" "README 要写 1.56.0 的 LrcApi 逐字歌词"
+Assert-Contains "docs\介绍.md" $intro "播放书签库二期（1.56.0）" "介绍要写 1.56.0 的书签库二期"
+Assert-Contains "docs\参考手册.md" $reference "LrcApi 逐字歌词（1.56.0）" "参考手册要写 1.56.0 的 LrcApi 逐字歌词"
+Assert-Contains "docs\参考手册.md" $reference "response=json" "参考手册要写 LrcApi 逐字请求参数"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "播放书签库二期与 LrcApi 逐字歌词（1.56.0）" "ARCHITECTURE 要写 1.56.0"
+Assert-Contains "docs\维护手册.md" $manual "B78" "维护手册要补 B78"
+Assert-Contains "docs\维护手册.md" $manual "B79" "维护手册要补 B79"
+Assert-Contains "CHANGELOG.md" $changelog "1.56.0" "CHANGELOG 要写 1.56.0"
+Assert-Contains "CHANGELOG.md" $changelog "response=json" "CHANGELOG 要写 1.56.0 的 LrcApi 扩展"
+Assert-Contains "CHANGELOG.md" $changelog "local-player/1.56" "CHANGELOG 要写 1.56.0 的 UA"
 
 # ---------------------------------------------------------------- 摘要
 

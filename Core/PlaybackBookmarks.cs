@@ -130,7 +130,7 @@ namespace 播放器.Core
     /// 删除或成功重新定位时才立即写；每次先在副本上应用，写盘成功才换内存。
     /// </para>
     /// </summary>
-    public sealed class PlaybackBookmarks
+    public sealed partial class PlaybackBookmarks
     {
         public const string FileName = "bookmarks.json";
 
@@ -391,7 +391,51 @@ namespace 播放器.Core
                 return PlaybackBookmarkResult.Fail(writeError);
 
             _files = working;
-            return PlaybackBookmarkResult.Success(ToModel(list[index]));
+            // TryPersist 会按时间重排，list[index] 已不是刚改的那一条；按 ID 重新取。
+            return PlaybackBookmarkResult.Success(
+                ToModel(working[fullPath].Single(item => item.Id == id)));
+        }
+
+        /// <summary>只改某个书签的时间点，不改 ID 和备注；ID 找不到或写失败时原样保留。</summary>
+        public PlaybackBookmarkResult UpdatePosition(string? path, string? id, long positionMs)
+        {
+            if (!TryNormalizeLocalPath(path, out var fullPath, out var pathError))
+                return PlaybackBookmarkResult.Fail(pathError);
+
+            if (positionMs < 0)
+                return PlaybackBookmarkResult.Fail("播放位置不能小于 0");
+
+            if (string.IsNullOrWhiteSpace(id))
+                return PlaybackBookmarkResult.Fail("找不到这条书签，可能已经被删除");
+
+            if (LoadError != null)
+                return PlaybackBookmarkResult.Fail(ReadOnlyFailure());
+
+            if (!_files.TryGetValue(fullPath, out var source) || source.All(item => item.Id != id))
+                return PlaybackBookmarkResult.Fail("找不到这条书签，可能已经被删除");
+
+            var working = CloneFiles();
+            var list = working[fullPath];
+            var index = list.FindIndex(item => item.Id == id);
+            var old = list[index];
+
+            if (old.PositionMs == positionMs)
+                return PlaybackBookmarkResult.Success(ToModel(old));
+
+            list[index] = new BookmarkEntry
+            {
+                Id = old.Id,
+                PositionMs = positionMs,
+                Note = old.Note
+            };
+
+            if (!TryPersist(working, out var writeError))
+                return PlaybackBookmarkResult.Fail(writeError);
+
+            _files = working;
+            // TryPersist 会按时间重排，list[index] 已不是刚改的那一条；按 ID 重新取。
+            return PlaybackBookmarkResult.Success(
+                ToModel(working[fullPath].Single(item => item.Id == id)));
         }
 
         /// <summary>删除一个书签；成功后清掉空文件组。写失败时磁盘与内存都还原。</summary>
@@ -581,34 +625,7 @@ namespace 播放器.Core
 
             try
             {
-                foreach (var pair in working)
-                {
-                    pair.Value.Sort((left, right) =>
-                    {
-                        var byTime = left.PositionMs.CompareTo(right.PositionMs);
-                        return byTime != 0 ? byTime : string.CompareOrdinal(left.Id, right.Id);
-                    });
-                }
-
-                var document = new StorageDocument
-                {
-                    Version = 1,
-                    Files = working
-                        .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                        .Select(pair => new FileEntry
-                        {
-                            Path = pair.Key,
-                            Bookmarks = pair.Value.Select(item => new BookmarkEntry
-                            {
-                                Id = item.Id,
-                                PositionMs = item.PositionMs,
-                                Note = item.Note
-                            }).ToList()
-                        })
-                        .ToList()
-                };
-
-                var json = JsonSerializer.Serialize(document, JsonOptions);
+                var json = SerializeFiles(working);
                 BeforeWriteForTest?.Invoke();
                 SafeFile.WriteAllText(FilePath, json);
                 return true;
@@ -619,6 +636,42 @@ namespace 播放器.Core
                 AppLog.Warn("播放书签：写不进去，内存和磁盘保持原样：" + ex.Message);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 把文件组排好序并写成落盘 / 导出共用的 v1 JSON 文本。只读副本或调用方的工作副本，
+        /// 不碰当前内存状态。
+        /// </summary>
+        private static string SerializeFiles(Dictionary<string, List<BookmarkEntry>> working)
+        {
+            foreach (var pair in working)
+            {
+                pair.Value.Sort((left, right) =>
+                {
+                    var byTime = left.PositionMs.CompareTo(right.PositionMs);
+                    return byTime != 0 ? byTime : string.CompareOrdinal(left.Id, right.Id);
+                });
+            }
+
+            var document = new StorageDocument
+            {
+                Version = 1,
+                Files = working
+                    .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(pair => new FileEntry
+                    {
+                        Path = pair.Key,
+                        Bookmarks = pair.Value.Select(item => new BookmarkEntry
+                        {
+                            Id = item.Id,
+                            PositionMs = item.PositionMs,
+                            Note = item.Note
+                        }).ToList()
+                    })
+                    .ToList()
+            };
+
+            return JsonSerializer.Serialize(document, JsonOptions);
         }
 
         private void Load()
@@ -639,76 +692,11 @@ namespace 播放器.Core
                 }
 
                 var json = File.ReadAllText(FilePath);
-                var document = JsonSerializer.Deserialize<StorageDocument>(json, JsonOptions);
-
-                if (document == null)
+                if (!TryParseStorage(json, out var working, out var skipped, out var repairedIds,
+                        out var parseError))
                 {
-                    LoadError = "文件内容为空";
+                    LoadError = parseError;
                     return;
-                }
-
-                if (document.Version != 1)
-                {
-                    LoadError = "不认识这个文件版本（只支持 v1）";
-                    return;
-                }
-
-                if (document.Files == null)
-                {
-                    LoadError = "文件里没有 files 列表";
-                    return;
-                }
-
-                var working = new Dictionary<string, List<BookmarkEntry>>(StringComparer.OrdinalIgnoreCase);
-                var skipped = 0;
-                var repairedIds = 0;
-
-                foreach (var file in document.Files)
-                {
-                    if (file == null ||
-                        !TryNormalizeLocalPath(file.Path, out var fullPath, out _) ||
-                        file.Bookmarks == null)
-                    {
-                        skipped++;
-                        continue;
-                    }
-
-                    if (!working.TryGetValue(fullPath, out var list))
-                    {
-                        list = new List<BookmarkEntry>();
-                        working[fullPath] = list;
-                    }
-
-                    var usedIds = new HashSet<string>(list.Select(item => item.Id), StringComparer.Ordinal);
-
-                    foreach (var entry in file.Bookmarks)
-                    {
-                        if (entry == null ||
-                            entry.PositionMs < 0 ||
-                            !TryNormalizeNote(entry.Note, out var cleanNote, out _))
-                        {
-                            skipped++;
-                            continue;
-                        }
-
-                        var id = (entry.Id ?? string.Empty).Trim();
-                        if (id.Length == 0 || id.Length > 64 || !usedIds.Add(id))
-                        {
-                            do
-                            {
-                                id = Guid.NewGuid().ToString("N");
-                            } while (!usedIds.Add(id));
-
-                            repairedIds++;
-                        }
-
-                        list.Add(new BookmarkEntry
-                        {
-                            Id = id,
-                            PositionMs = entry.PositionMs,
-                            Note = cleanNote
-                        });
-                    }
                 }
 
                 _files = working;

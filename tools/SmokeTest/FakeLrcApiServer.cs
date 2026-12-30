@@ -69,6 +69,21 @@ namespace SmokeTest
             /// <summary>搜索结果里的封面地址能否真的下载到图（默认能；用来验"封面失败但歌词保留"）。</summary>
             public volatile bool ServeCoverImage = true;
 
+            /// <summary>单曲歌词接口对 response=json 返回带逐字时间轴的 JSON。</summary>
+            public volatile bool EnhancedLyrics;
+
+            /// <summary>单曲歌词接口对 response=json 返回 JSON，但没有可用的逐字数据。</summary>
+            public volatile bool EnhancedNoWords;
+
+            /// <summary>服务拒绝 response=json 这个参数（返回 400）；去掉参数后照常工作。</summary>
+            public volatile bool RejectResponseJson;
+
+            /// <summary>搜索候选的第二个结果带 lxlyric。</summary>
+            public volatile bool EnhancedCandidates;
+
+            /// <summary>搜索候选的第二个结果只有 lxlyric（lyrics 为空）。</summary>
+            public volatile bool EnhancedCandidatesOnlyWord;
+
             private void Serve()
             {
                 while (_running)
@@ -147,6 +162,16 @@ namespace SmokeTest
                 var authorized = !RequireAuth ||
                                  string.Equals(authorization, AuthKey, StringComparison.Ordinal);
 
+                var jsonRequested = path.Contains("response=json", StringComparison.Ordinal);
+                var isSingleLyrics = path.StartsWith("/api/v1/lyrics/single", StringComparison.Ordinal) ||
+                                     path.StartsWith("/lyrics", StringComparison.Ordinal);
+
+                if (RejectResponseJson && jsonRequested && isSingleLyrics)
+                {
+                    return ("400 Bad Request", "application/json; charset=utf-8",
+                        Encoding.UTF8.GetBytes("{\"error\":\"unsupported response parameter\"}"));
+                }
+
                 // 封面接口要鉴权（歌词接口不要）——和手上那台的行为一致
                 var isCoverApi = path.StartsWith("/api/v1/cover/", StringComparison.Ordinal) ||
                                  path.StartsWith("/cover", StringComparison.Ordinal);
@@ -158,10 +183,18 @@ namespace SmokeTest
                 }
 
                 if (path.StartsWith("/api/v1/lyrics/single", StringComparison.Ordinal))
+                {
+                    if (jsonRequested && EnhancedLyrics) return EnhancedLyricsJson();
+                    if (jsonRequested && EnhancedNoWords) return EnhancedNoWordsJson();
+
                     return ("200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("在线歌词纯文本版\n第二行"));
+                }
 
                 if (path.StartsWith("/lyrics", StringComparison.Ordinal))
                 {
+                    if (jsonRequested && EnhancedLyrics) return EnhancedLyricsJson();
+                    if (jsonRequested && EnhancedNoWords) return EnhancedNoWordsJson();
+
                     if (!LegacyLyrics) return ("404 Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
 
                     return ("200 OK", "text/plain; charset=utf-8",
@@ -171,11 +204,17 @@ namespace SmokeTest
                 if (path.StartsWith("/api/v1/lyrics/advance", StringComparison.Ordinal))
                 {
                     var cover = CoverInSearch ? $"\"cover\":\"http://127.0.0.1:{Port}/cover.png\"," : "\"cover\":null,";
+                    var words = EnhancedCandidates || EnhancedCandidatesOnlyWord
+                        ? ",\"lxlyric\":\"[00:01.000]<0,300>在<300,300>线<600,300>第<900,300>一<1200,300>句\\n[00:03.000]<0,300>在<300,300>线<600,300>第<900,300>二<1200,300>句\""
+                        : string.Empty;
+                    var candidateLyrics = EnhancedCandidatesOnlyWord
+                        ? string.Empty
+                        : "[00:01.00]在线第一句\\n[00:03.00]在线第二句";
 
                     var json = $$"""
                         [
                           {"id":"1","title":"测试歌曲","artist":"别人","lyrics":"[00:09.00]错的那一条","cover":null},
-                          {"id":"2","title":"测试歌曲","artist":"测试歌手",{{cover}}"lyrics":"[00:01.00]在线第一句\n[00:03.00]在线第二句"}
+                          {"id":"2","title":"测试歌曲","artist":"测试歌手",{{cover}}"lyrics":"{{candidateLyrics}}"{{words}}}
                         ]
                         """;
 
@@ -213,6 +252,24 @@ namespace SmokeTest
                 }
 
                 return ("404 Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
+            }
+
+            private static (string Status, string ContentType, byte[] Body) EnhancedLyricsJson()
+            {
+                var json = """
+                    {"lyric":"[00:01.00]逐字第一句\n[00:01.00]English line\n[00:03.00]第二句","lxlyric":"[00:01.000]<0,300>逐<300,300>字<600,400>第<1000,400>一<1400,600>句\n[00:03.000]<0,300>第<300,300>二<600,400>句","karaoke":true}
+                    """;
+
+                return ("200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
+            }
+
+            private static (string Status, string ContentType, byte[] Body) EnhancedNoWordsJson()
+            {
+                var json = """
+                    {"lyric":"[00:01.00]只有整行\n[00:03.00]下一句","lxlyric":"","karaoke":false}
+                    """;
+
+                return ("200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
             }
 
             /// <summary>现场画一张真 PNG（不内嵌 base64，免得写错了没人发现）。</summary>

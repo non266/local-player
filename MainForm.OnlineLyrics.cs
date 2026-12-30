@@ -548,7 +548,7 @@ namespace 播放器
             }
 
             var ranked = result.Value
-                .Where(hit => LrcApi.LooksLikeLyrics(hit.Lyrics) ||
+                .Where(hit => hit.HasLyrics ||
                               !string.IsNullOrWhiteSpace(hit.CoverUrl))
                 .Select((hit, index) => (Hit: hit, Index: index,
                     Score: LrcApi.ScoreHit(hit, request.Title, request.Artist)))

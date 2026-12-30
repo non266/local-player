@@ -10,8 +10,10 @@ namespace SmokeTest
         {
             if (!CheckBookmarkLibraryStoreAndView()) return false;
             if (!CheckBookmarkLibraryBatchDelete()) return false;
+            if (!CheckBookmarkLibraryPhase2Store()) return false;
             if (!CheckBookmarkLibraryDialog()) return false;
             if (!CheckBookmarkLibraryInMainForm()) return false;
+            if (!CheckBookmarkLibraryPhase2InMainForm()) return false;
 
             TryDeleteDirectory(Path.Combine(AppContext.BaseDirectory, "bookmark-library-tests"));
             return true;

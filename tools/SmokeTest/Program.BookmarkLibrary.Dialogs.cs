@@ -6,9 +6,9 @@ namespace SmokeTest
     {
         private static bool RefreshBookmarkLibraryForTest(
             BookmarkLibraryDialog dialog, PlaybackBookmarks store,
-            string? jumpablePath = null, bool canModify = true, string? notice = null)
+            string? _ = null, bool canModify = true, string? notice = null, int undoCount = 0)
         {
-            dialog.RefreshView(store.ListAll(), canModify, jumpablePath, notice);
+            dialog.RefreshView(store.ListAll(), canModify, undoCount, notice);
             return true;
         }
 
@@ -34,25 +34,39 @@ namespace SmokeTest
             var store = new PlaybackBookmarks(file);
             var actions = new List<string>();
             Func<PlaybackBookmarkKey, bool> renameImpl = _ => true;
+            Func<PlaybackBookmarkKey, bool> editTimeImpl = _ => true;
             Func<IReadOnlyList<PlaybackBookmarkKey>, bool> deleteImpl = _ => true;
             Func<PlaybackBookmarkKey, bool> jumpImpl = _ => true;
+            Func<bool> undoImpl = () => true;
 
-            using var dialog = new BookmarkLibraryDialog(
+            using var dialog = new BookmarkLibraryDialog(new BookmarkLibraryActions(
                 key =>
                 {
                     actions.Add("rename|" + key.Id + "|" + key.Path);
                     return renameImpl(key);
+                },
+                key =>
+                {
+                    actions.Add("time|" + key.Id + "|" + key.Path);
+                    return editTimeImpl(key);
+                },
+                key =>
+                {
+                    actions.Add("jump|" + key.Id + "|" + key.Path);
+                    return jumpImpl(key);
                 },
                 keys =>
                 {
                     actions.Add("delete|" + string.Join(",", keys.Select(key => key.Id + "@" + key.Path)));
                     return deleteImpl(keys);
                 },
-                key =>
+                () =>
                 {
-                    actions.Add("jump|" + key.Id + "|" + key.Path);
-                    return jumpImpl(key);
-                });
+                    actions.Add("undo");
+                    return undoImpl();
+                },
+                () => actions.Add("import"),
+                () => actions.Add("export")));
 
             dialog.Show();
             PumpMessages(40);
@@ -72,8 +86,12 @@ namespace SmokeTest
                                        dialog.SummaryForTest == "共 4 条书签 / 3 个文件；当前显示 4 条" &&
                                        dialog.ListForTest.Columns.Count == 4 &&
                                        dialog.RenameButtonForTest.Enabled &&
+                                       dialog.EditTimeButtonForTest.Enabled &&
                                        dialog.JumpButtonForTest.Enabled &&
                                        dialog.DeleteButtonForTest.Enabled &&
+                                       dialog.ImportButtonForTest.Enabled &&
+                                       dialog.ExportButtonForTest.Enabled &&
+                                       !dialog.UndoButtonForTest.Enabled &&
                                        !dialog.EmptyVisibleForTest,
                     "书签库窗口：初始跨文件顺序 / 首项选择 / 四列 / 摘要 / 按钮不对"))
                 return false;
@@ -94,6 +112,7 @@ namespace SmokeTest
                                        dialog.RowsForTest[0].FilePath == c &&
                                        dialog.SelectedKeysForTest.Count == 0 &&
                                        !dialog.RenameButtonForTest.Enabled &&
+                                       !dialog.EditTimeButtonForTest.Enabled &&
                                        !dialog.JumpButtonForTest.Enabled &&
                                        !dialog.DeleteButtonForTest.Enabled &&
                                        !dialog.EmptyVisibleForTest,
@@ -180,44 +199,79 @@ namespace SmokeTest
 
             dialog.SelectRowsForTest(dialog.RowsForTest.ToList().FindIndex(row => row.Key == cDup));
 
-            // 跳转只对当前文件可用：别的行即使 ID 一样也不能点；双击也不能偷偷改选 / 触发。
+            // 打开并定位对任意一条书签都可用：不在当前列表也可以交回主窗体去追加 / 播放。
             RefreshBookmarkLibraryForTest(dialog, store, a);
 
-            if (!BookmarkLibraryCheck(!dialog.JumpButtonForTest.Enabled &&
-                                       dialog.HintForTest.Contains("不会切歌", StringComparison.Ordinal) &&
+            if (!BookmarkLibraryCheck(dialog.JumpButtonForTest.Enabled &&
+                                       dialog.EditTimeButtonForTest.Enabled &&
+                                       dialog.HintForTest.Contains("追加到列表末尾", StringComparison.Ordinal) &&
+                                       dialog.HintForTest.Contains("撤销删除", StringComparison.Ordinal) &&
                                        dialog.RowsForTest.Count == 4,
-                    "书签库窗口：非当前文件时仍启用跳转、提示不对，或数据行丢了"))
+                    "书签库窗口：非当前文件时打开并定位 / 改时间没有启用，提示不对，或数据行丢了"))
                 return false;
 
             var jumpsBefore = actions.Count(action => action.StartsWith("jump|", StringComparison.Ordinal));
             dialog.DoubleClickSelectionForTest();
 
-            if (!BookmarkLibraryCheck(actions.Count(action => action.StartsWith("jump|", StringComparison.Ordinal)) ==
-                                       jumpsBefore,
-                    "书签库窗口：非当前文件的书签双击仍发起了跳转"))
+            if (!BookmarkLibraryCheck(
+                    actions.Count(action => action.StartsWith("jump|", StringComparison.Ordinal)) ==
+                    jumpsBefore + 1 &&
+                    actions[^1] == "jump|dup|" + c,
+                    "书签库窗口：双击没有把所选的非当前文件书签（路径 + ID）交回主窗体"))
                 return false;
 
             RefreshBookmarkLibraryForTest(dialog, store, null);
 
-            if (!BookmarkLibraryCheck(!dialog.JumpButtonForTest.Enabled &&
-                                       dialog.HintForTest.Contains("先播放", StringComparison.Ordinal),
-                    "书签库窗口：没有可跳转的当前文件时仍启用跳转，或没说明要先播放"))
-                return false;
-
-            dialog.SelectRowsForTest(dialog.RowsForTest.ToList().FindIndex(row => row.Key == a1));
-            RefreshBookmarkLibraryForTest(dialog, store, a);
-
             if (!BookmarkLibraryCheck(dialog.JumpButtonForTest.Enabled &&
-                                       dialog.SelectedKeysForTest.Count == 1 &&
-                                       dialog.SelectedKeysForTest[0] == a1,
-                    "书签库窗口：选中当前播放文件的书签时跳转没有启用，或刷新后选择丢了"))
+                                       dialog.HintForTest.Contains("追加到列表末尾", StringComparison.Ordinal),
+                    "书签库窗口：没有当前文件时仍禁用打开，或没有说明会追加到列表"))
                 return false;
 
+            // 改时间 / 撤销 / 导入 / 导出按钮：都交回主窗体，窗口自己不写盘。
+            dialog.SelectRowsForTest(dialog.RowsForTest.ToList().FindIndex(row => row.Key == a1));
+            actions.Clear();
+            dialog.EditTimeButtonForTest.PerformClick();
+
+            if (!BookmarkLibraryCheck(actions.Count == 1 && actions[0] == "time|a1|" + a,
+                    "书签库窗口：点击改时间没有把所选 key 交回主窗体"))
+                return false;
+
+            RefreshBookmarkLibraryForTest(dialog, store, a, undoCount: 2);
+            dialog.SelectRowsForTest(dialog.RowsForTest.ToList().FindIndex(row => row.Key == a1));
+
+            if (!BookmarkLibraryCheck(dialog.UndoButtonForTest.Enabled &&
+                                       dialog.UndoButtonForTest.Text.Contains("2", StringComparison.Ordinal),
+                    "书签库窗口：有两条可撤销删除时撤销按钮没有启用 / 显示条数"))
+                return false;
+
+            actions.Clear();
+
+            if (!BookmarkLibraryCheck(!dialog.HandleUndoShortcutForTest(listFocused: false) &&
+                                       actions.Count == 0 &&
+                                       dialog.HandleUndoShortcutForTest(listFocused: true) &&
+                                       actions.SequenceEqual(new[] { "undo" }),
+                    "书签库窗口：Ctrl+Z 撤销没有只在列表有焦点时触发（或没有调用撤销）"))
+                return false;
+
+            actions.Clear();
+            dialog.UndoButtonForTest.PerformClick();
+            dialog.ImportButtonForTest.PerformClick();
+            dialog.ExportButtonForTest.PerformClick();
+
+            if (!BookmarkLibraryCheck(actions.SequenceEqual(new[] { "undo", "import", "export" }),
+                    "书签库窗口：撤销 / 导入 / 导出按钮没有各自交回主窗体一次"))
+                return false;
+
+            RefreshBookmarkLibraryForTest(dialog, store, a);
+            dialog.SelectRowsForTest(dialog.RowsForTest.ToList().FindIndex(row => row.Key == a1));
+            actions.Clear();
             dialog.JumpButtonForTest.PerformClick();
 
-            if (!BookmarkLibraryCheck(actions.Count(action => action == "jump|a1|" + a) == 1,
-                    "书签库窗口：点击跳转没有把带完整路径的所选 key 交回主窗体"))
+            if (!BookmarkLibraryCheck(actions.Count == 1 && actions[0] == "jump|a1|" + a,
+                    "书签库窗口：点击打开并定位没有把所选 key 交回主窗体"))
                 return false;
+
+            actions.Clear();
 
             // 列头排序：主字段升降，选择按 key 保留，不改存储。
             dialog.SelectRowsForTest(dialog.RowsForTest.ToList().FindIndex(row => row.Key == a1));
@@ -260,6 +314,7 @@ namespace SmokeTest
             dialog.SelectRowsForTest(1, 2);
 
             if (!BookmarkLibraryCheck(!dialog.RenameButtonForTest.Enabled &&
+                                       !dialog.EditTimeButtonForTest.Enabled &&
                                        !dialog.JumpButtonForTest.Enabled &&
                                        dialog.DeleteButtonForTest.Enabled &&
                                        dialog.SelectedKeysForTest.Count == 2,
@@ -309,13 +364,17 @@ namespace SmokeTest
                     "书签库窗口：删最后一条时没有选前面的幸存行，或行 / 存储不一致"))
                 return false;
 
-            // 只读：能看、能搜、当前文件还可跳，但不能改备注 / 删除；说明要显示出来。
+            // 只读：能看、能搜、单条仍可交回主窗体尝试打开，但不能改备注 / 时间 / 删除 / 撤销 / 导入导出。
             RefreshBookmarkLibraryForTest(dialog, store, a, canModify: false, notice: "播放书签当前是只读的：测试");
             dialog.SelectRowsForTest(0);
 
             if (!BookmarkLibraryCheck(dialog.RowsForTest.Count == 1 &&
                                        !dialog.RenameButtonForTest.Enabled &&
+                                       !dialog.EditTimeButtonForTest.Enabled &&
                                        !dialog.DeleteButtonForTest.Enabled &&
+                                       !dialog.UndoButtonForTest.Enabled &&
+                                       !dialog.ImportButtonForTest.Enabled &&
+                                       !dialog.ExportButtonForTest.Enabled &&
                                        dialog.JumpButtonForTest.Enabled &&
                                        dialog.NoticeVisibleForTest &&
                                        dialog.NoticeForTest.Contains("只读", StringComparison.Ordinal),
@@ -329,6 +388,10 @@ namespace SmokeTest
             var listBounds = dialog.ListForTest.Bounds;
 
             if (!BookmarkLibraryCheck(dialog.RenameButtonForTest.Bottom <= client.Height &&
+                                       dialog.EditTimeButtonForTest.Bottom <= client.Height &&
+                                       dialog.UndoButtonForTest.Bottom <= client.Height &&
+                                       dialog.ImportButtonForTest.Bottom <= client.Height &&
+                                       dialog.ExportButtonForTest.Bottom <= client.Height &&
                                        dialog.DeleteButtonForTest.Right <= client.Width &&
                                        dialog.CloseButtonForTest.Bottom <= client.Height &&
                                        listBounds.Bottom <= dialog.RenameButtonForTest.Top &&
@@ -347,8 +410,12 @@ namespace SmokeTest
                                        dialog.EmptyTextForTest.Contains("还没有", StringComparison.Ordinal) &&
                                        dialog.SelectedKeysForTest.Count == 0 &&
                                        !dialog.RenameButtonForTest.Enabled &&
+                                       !dialog.EditTimeButtonForTest.Enabled &&
                                        !dialog.JumpButtonForTest.Enabled &&
                                        !dialog.DeleteButtonForTest.Enabled &&
+                                       !dialog.UndoButtonForTest.Enabled &&
+                                       !dialog.ExportButtonForTest.Enabled &&
+                                       dialog.ImportButtonForTest.Enabled &&
                                        dialog.SummaryForTest == "共 0 条书签 / 0 个文件；当前显示 0 条",
                     "书签库窗口：删光最后一条后仍留着空行 / 旧选择 / 可用按钮，或空库摘要不对"))
                 return false;

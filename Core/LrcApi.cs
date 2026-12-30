@@ -142,8 +142,20 @@ namespace 播放器.Core
                         continue;
                     }
 
-                    var url = BuildUrl(endpoint.BaseUrl, path, ("title", title), ("album", album), ("artist", artist));
+                    var url = BuildUrl(endpoint.BaseUrl, path,
+                        ("title", title), ("album", album), ("artist", artist), ("response", "json"));
                     var (text, status, error) = await GetStringAsync(url, endpoint, cancellationToken).ConfigureAwait(true);
+
+                    // 有的部署 / 反向代理不接受未知查询参数：只在这种参数级拒绝时去掉扩展再试一次。
+                    // 普通服务只是忽略这个参数、照旧返回 LRC 文本，不会多打一次请求。
+                    if (status is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
+                    {
+                        var plainUrl = BuildUrl(endpoint.BaseUrl, path,
+                            ("title", title), ("album", album), ("artist", artist));
+
+                        (text, status, error) = await GetStringAsync(plainUrl, endpoint, cancellationToken)
+                            .ConfigureAwait(true);
+                    }
 
                     if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) authRequired = true;
 
@@ -151,13 +163,44 @@ namespace 播放器.Core
 
                     if (IsSourceUnusable(status)) MarkSourceDead(endpoint, path);
 
-                    if (!LooksLikeLyrics(text))
+                    LyricsDocument? document;
+
+                    if (!string.IsNullOrWhiteSpace(text) &&
+                        text.TrimStart().StartsWith("{", StringComparison.Ordinal))
                     {
-                        chain.Add($"{label} {(int)status}");
+                        if (!TryParseSingleLyricsJson(text, out var lineText, out var wordLyrics))
+                        {
+                            chain.Add($"{label} 返回了无法识别的 JSON");
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(lineText) && string.IsNullOrWhiteSpace(wordLyrics))
+                        {
+                            chain.Add($"{label} 没有返回可用歌词");
+                            continue;
+                        }
+
+                        document = LxLyrics.Combine(lineText, wordLyrics, SourceText(label));
+                    }
+                    else
+                    {
+                        if (!LooksLikeLyrics(text))
+                        {
+                            chain.Add($"{label} {(int)status}");
+                            continue;
+                        }
+
+                        document = LyricsDocument.Parse(text, SourceText(label));
+                    }
+
+                    if (document.IsEmpty)
+                    {
+                        chain.Add($"{label} 没有返回可用歌词");
                         continue;
                     }
 
-                    var document = LyricsDocument.Parse(text, SourceText(label));
+                    if (document.Lines.Any(line => line.Words.Count > 0))
+                        return Result<LyricsDocument>.Success(document, Note("在线歌词（逐字时间轴）"));
 
                     if (document.IsSynchronized)
                         return Result<LyricsDocument>.Success(document, Note("在线歌词（带时间轴）"));
@@ -174,14 +217,19 @@ namespace 播放器.Core
 
                 var best = PickBest(hits, title, artist);
 
-                if (best != null && LooksLikeLyrics(best.Lyrics))
+                if (best != null && best.HasLyrics)
                 {
-                    var document = LyricsDocument.Parse(best.Lyrics, SourceText(SafeDetail(best)));
+                    var document = LxLyrics.Combine(
+                        best.Lyrics, best.WordLyrics, SourceText(SafeDetail(best)));
 
-                    if (document.IsSynchronized || plain == null)
+                    if (!document.IsEmpty && (document.IsSynchronized || plain == null))
                     {
+                        var kind = document.Lines.Any(line => line.Words.Count > 0)
+                            ? "（逐字时间轴）"
+                            : document.IsSynchronized ? "（带时间轴）" : "（纯文本）";
+
                         return Result<LyricsDocument>.Success(
-                            document, Note("在线歌词" + (document.IsSynchronized ? "（带时间轴）" : "（纯文本）")));
+                            document, Note("在线歌词" + kind));
                     }
                 }
 
@@ -476,7 +524,7 @@ namespace 播放器.Core
         /// </summary>
         public static LyricsDocument? ParseHitLyrics(LyricHit? hit)
         {
-            if (hit == null || !LooksLikeLyrics(hit.Lyrics)) return null;
+            if (hit == null || !hit.HasLyrics) return null;
 
             try
             {
@@ -486,7 +534,7 @@ namespace 播放器.Core
                     ? "手动选择"
                     : detail + " · 手动选择");
 
-                var document = LyricsDocument.Parse(hit.Lyrics, source);
+                var document = LxLyrics.Combine(hit.Lyrics, hit.WordLyrics, source);
                 return document.IsEmpty ? null : document;
             }
             catch (Exception)

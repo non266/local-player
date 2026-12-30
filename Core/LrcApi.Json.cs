@@ -34,13 +34,15 @@ namespace 播放器.Core
 
                     // 封面字段：搜索结果里叫 cover，封面接口的响应里叫 img，两个都认
                     var cover = ReadString(element, "cover") ?? ReadString(element, "img");
+                    var wordLyrics = ReadString(element, "lxlyric");
 
                     hits.Add(new LyricHit(
                         ReadString(element, "id"),
                         ReadString(element, "title"),
                         ReadString(element, "artist"),
                         ReadString(element, "lyrics"),
-                        cover));
+                        cover,
+                        wordLyrics));
                 }
             }
             catch (JsonException)
@@ -50,6 +52,42 @@ namespace 播放器.Core
             }
 
             return hits;
+        }
+
+        /// <summary>
+        /// 解析单曲歌词端点在 <c>response=json</c> 下的响应：
+        /// <c>{"lyric":"…","lxlyric":"…","karaoke":true|false}</c>。
+        /// 不是这种 JSON（普通 LRC 文本、HTML、别的 JSON）时返回 <c>false</c>，调用方走原来的文本路径。
+        /// </summary>
+        public static bool TryParseSingleLyricsJson(
+            string? json, out string? lyric, out string? wordLyrics)
+        {
+            lyric = null;
+            wordLyrics = null;
+
+            if (string.IsNullOrWhiteSpace(json)) return false;
+
+            var trimmed = json.TrimStart();
+            if (trimmed.Length == 0 || trimmed[0] != '{') return false;
+
+            try
+            {
+                using var document = JsonDocument.Parse(json);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return false;
+
+                var hasLyric = root.TryGetProperty("lyric", out _);
+                var hasWords = root.TryGetProperty("lxlyric", out _);
+                if (!hasLyric && !hasWords) return false;
+
+                if (hasLyric) lyric = ReadString(root, "lyric");
+                if (hasWords) wordLyrics = ReadString(root, "lxlyric");
+                return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
         }
 
         /// <summary>从封面接口的 JSON 里取出 <c>img</c>（图片地址）；取不到返回 <c>null</c>。</summary>
@@ -105,7 +143,8 @@ namespace 播放器.Core
 
             foreach (var hit in hits)
             {
-                if (string.IsNullOrWhiteSpace(hit.Lyrics)) continue;
+                if (string.IsNullOrWhiteSpace(hit.Lyrics) && string.IsNullOrWhiteSpace(hit.WordLyrics))
+                    continue;
 
                 var score = ScoreHit(hit, title, artist);
 

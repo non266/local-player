@@ -14,7 +14,7 @@ namespace 播放器.Ui
 
         private float DpiScale => DeviceDpi / 96f;
 
-        private int LineGap => (int)Math.Round(10 * DpiScale);
+        private int LineGap => (int)Math.Round(_lineGapDesign * DpiScale);
 
         private float MaxScroll
         {
@@ -51,9 +51,29 @@ namespace 播放器.Ui
                 for (var i = 0; i < lines.Count; i++)
                 {
                     var text = string.IsNullOrEmpty(lines[i].Text) ? "♪" : lines[i].Text;
-                    var height = MeasureWrapped(text, font, width);
+                    List<LyricsRow>? rows = null;
+                    int height;
 
-                    _boxes.Add(new LineBox { Index = i, Top = top, Height = height, Time = lines[i].Time });
+                    if (_karaokeEnabled)
+                    {
+                        rows = BuildRows(text, width);
+                        height = 0;
+                        foreach (var row in rows) height += row.Height;
+                        if (height <= 0) height = font.Height;
+                    }
+                    else
+                    {
+                        height = MeasureWrapped(text, font, width);
+                    }
+
+                    _boxes.Add(new LineBox
+                    {
+                        Index = i,
+                        Top = top,
+                        Height = height,
+                        Time = lines[i].Time,
+                        Rows = rows
+                    });
                     top += height + LineGap;
                 }
             }

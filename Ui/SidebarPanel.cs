@@ -112,6 +112,15 @@ namespace 播放器.Ui
         /// <summary>文件页已被分离出去，用户点了「归位」。</summary>
         public event EventHandler? FileBrowserDockRequested;
 
+        /// <summary>歌词页是否真的在屏幕上；供帧计时器在切页 / 显示隐藏时立即重算。</summary>
+        public event EventHandler? LyricsVisibilityChanged;
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            LyricsVisibilityChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         /// <summary>当前页面。</summary>
         public SidebarTab ActiveTab
         {
@@ -130,6 +139,7 @@ namespace 播放器.Ui
                 _fileBrowserHost.Visible = value == SidebarTab.Files;
 
                 if (value == SidebarTab.Files) _fileBrowser.EnsureLoaded();
+                LyricsVisibilityChanged?.Invoke(this, EventArgs.Empty);
             }
         }
 
@@ -223,6 +233,24 @@ namespace 播放器.Ui
 
         /// <summary>换歌词字体族（只影响歌词页，其余各页保持侧栏正文字体）。</summary>
         public void ApplyLyricsFont(string? family) => _lyrics.ApplyFontFamily(family);
+
+        /// <summary>应用侧栏歌词的字号、行距与扫色开关；字体族仍由现有歌词字体设置决定。</summary>
+        public void ApplyLyricsAppearance(SidebarLyricsAppearance appearance, string? family) =>
+            _lyrics.ApplyAppearance(appearance, family);
+
+        /// <summary>歌词页当前是否真的显示着（含分离后的悬浮侧栏与标签页切换）。</summary>
+        internal bool LyricsVisible => _lyrics.Visible && _lyrics.IsHandleCreated &&
+                                       _lyrics.ClientSize.Width > 0 && _lyrics.ClientSize.Height > 0 &&
+                                       (FindForm()?.WindowState ?? FormWindowState.Normal) != FormWindowState.Minimized;
+
+        /// <summary>当前主句有没有可扫的进度；只有此时才需要 33ms 帧。</summary>
+        internal bool HasActiveLyricsKaraokeFrame => _lyrics.HasActiveKaraokeFrame;
+
+        internal bool SidebarLyricsKaraokeForTest => _lyrics.SidebarLyricsKaraokeForTest;
+
+        internal int SidebarLyricsLineGapForTest => _lyrics.SidebarLyricsLineGapForTest;
+
+        internal double? SidebarLyricsFillForTest => _lyrics.SidebarLyricsFillForTest;
 
         public void ApplyPalette(ThemePalette palette)
         {

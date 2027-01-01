@@ -67,7 +67,14 @@ namespace 播放器
             bool windowVisible, bool karaokeEnabled, bool hasMedia, bool playing, bool hasActiveFrame) =>
             windowVisible && karaokeEnabled && hasMedia && playing && hasActiveFrame;
 
+        /// <summary>侧栏歌词的同一套启停条件；可见性由歌词页是否真的在屏幕上决定。</summary>
+        internal static bool ShouldRunSidebarLyricsKaraoke(
+            bool lyricsVisible, bool karaokeEnabled, bool hasMedia, bool playing, bool hasActiveFrame) =>
+            lyricsVisible && karaokeEnabled && hasMedia && playing && hasActiveFrame;
+
         internal bool DesktopLyricsFrameTimerRunningForTest => _desktopLyricsFrameTimer?.Enabled == true;
+
+        internal bool LyricsFrameTimerRunningForTest => _desktopLyricsFrameTimer?.Enabled == true;
 
         // ---- 给冒烟测试的只读入口（InternalsVisibleTo("SmokeTest")）----
         internal DesktopLyricsWindow? DesktopLyricsWindow => _desktopLyrics;
@@ -126,14 +133,17 @@ namespace 播放器
 
         private void OnDesktopLyricsFrameTick(object? sender, EventArgs e)
         {
-            if (_desktopLyrics == null || !_engine.HasMedia || !_engine.IsPlaying)
+            if (!_engine.HasMedia || !_engine.IsPlaying)
             {
                 SyncDesktopLyricsKaraokeTimer();
                 return;
             }
 
             // 直接取引擎当前时间，不靠墙钟外推：倍速、暂停和拖动都不会和声音错位。
-            _desktopLyrics.UpdatePosition(TimeSpan.FromMilliseconds(_engine.Time));
+            var position = TimeSpan.FromMilliseconds(_engine.Time);
+
+            if (_desktopLyrics != null && _desktopLyrics.Visible) _desktopLyrics.UpdatePosition(position);
+            if (sidebarPanel.LyricsVisible) sidebarPanel.UpdatePosition(position);
             SyncDesktopLyricsKaraokeTimer();
         }
 
@@ -146,12 +156,21 @@ namespace 播放器
             var timer = _desktopLyricsFrameTimer;
             if (timer == null) return;
 
-            var needed = ShouldRunDesktopLyricsKaraoke(
+            var desktopNeeded = ShouldRunDesktopLyricsKaraoke(
                 _desktopLyrics != null && _desktopLyrics.Visible,
                 _settings.DesktopLyricsKaraoke,
                 _engine.HasMedia,
                 _engine.IsPlaying,
                 _desktopLyrics != null && _desktopLyrics.HasActiveKaraokeFrame);
+
+            var sidebarNeeded = ShouldRunSidebarLyricsKaraoke(
+                sidebarPanel.LyricsVisible,
+                _settings.SidebarLyricsKaraoke,
+                _engine.HasMedia,
+                _engine.IsPlaying,
+                sidebarPanel.HasActiveLyricsKaraokeFrame);
+
+            var needed = desktopNeeded || sidebarNeeded;
 
             if (needed)
             {
@@ -457,7 +476,9 @@ namespace 播放器
         /// </summary>
         private void ApplyLyricsFont()
         {
-            sidebarPanel.ApplyLyricsFont(_settings.LyricsFontFamily);
+            sidebarPanel.ApplyLyricsAppearance(
+                SidebarLyricsAppearance.FromSettings(_settings),
+                _settings.LyricsFontFamily);
 
             // 桌面歌词窗口可能还没建（或已经关掉），所以要先问一句。
             // 以前这里写的是 C# 14 的 null 条件赋值（`_desktopLyrics?.FontFamilyName = …`）——

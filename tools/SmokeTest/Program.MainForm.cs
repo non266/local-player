@@ -123,6 +123,10 @@ namespace SmokeTest
                 // A2：全局媒体键"哪几个没注册上"要说清是哪一个
                 if (!CheckMediaKeyReporting()) return false;
 
+                // 1.57.0：播放统计的记账、窗口与主窗体真实链路
+                if (!CheckListeningStatsWindow()) return false;
+                if (!CheckListeningStatsMainForm()) return false;
+
                 Log(6, "MainForm 显示 / 关闭正常（设置位置：" + AppSettings.SettingsFilePath + "）");
                 return true;
             }

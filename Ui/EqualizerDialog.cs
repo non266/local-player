@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using 播放器.Core;
 
@@ -37,6 +38,8 @@ namespace 播放器.Ui
         private const int DesignWidth = 460;
 
         private readonly EqualizerState _state;
+        private readonly EqualizerPresetStore? _presets;
+        private ThemePalette _palette = Themes.Light;
         private readonly FlatSlider _preampSlider = new FlatSlider();
         private readonly Label _preampValue = new Label();
         private readonly FlatSlider[] _bandSliders = new FlatSlider[EqualizerCatalog.BandCount];
@@ -52,9 +55,10 @@ namespace 播放器.Ui
 
         private bool _loading;
 
-        internal EqualizerDialog(EqualizerState current, ThemePalette palette)
+        internal EqualizerDialog(EqualizerState current, ThemePalette palette, EqualizerPresetStore? presets = null)
         {
             _state = current.Clone();
+            _presets = presets;
 
             // ⚠ 上面那两个数组只是"壳"：`new FlatSlider[n]` 得到的是 n 个 null。
             // 必须在这里真的把元素 new 出来，否则 BuildLayout 会把 null 传给 BuildRow，
@@ -100,9 +104,13 @@ namespace 播放器.Ui
         }
 
         /// <summary>弹出均衡器对话框；取消时返回 <c>null</c>。</summary>
-        public static EqualizerState? Show(IWin32Window owner, EqualizerState current, ThemePalette palette)
+        public static EqualizerState? Show(
+            IWin32Window owner,
+            EqualizerState current,
+            ThemePalette palette,
+            EqualizerPresetStore? presets = null)
         {
-            using var dialog = new EqualizerDialog(current, palette);
+            using var dialog = new EqualizerDialog(current, palette, presets);
             return dialog.ShowDialog(owner) == DialogResult.OK ? dialog._state : null;
         }
 
@@ -270,6 +278,7 @@ namespace 播放器.Ui
         {
             _presetMenu.ShowImageMargin = false;
             _presetMenu.ShowCheckMargin = true;
+            _presetMenu.Items.Clear();
 
             foreach (var preset in EqualizerCatalog.Presets)
             {
@@ -278,6 +287,96 @@ namespace 播放器.Ui
                 item.Click += (s, e) => ApplyPreset(captured);
                 _presetMenu.Items.Add(item);
             }
+
+            if (_presets == null) return;
+
+            _presetMenu.Items.Add(new ToolStripSeparator());
+            var custom = _presets.Presets
+                .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
+            if (custom.Count == 0)
+            {
+                _presetMenu.Items.Add(new ToolStripMenuItem("（还没有自定义预置）") { Enabled = false });
+            }
+            else
+            {
+                foreach (var preset in custom)
+                {
+                    var item = new ToolStripMenuItem(preset.Name + "（自定义）");
+                    var captured = preset;
+                    item.Click += (s, e) => ApplyPreset(captured.ToCatalogPreset());
+                    _presetMenu.Items.Add(item);
+                }
+            }
+
+            _presetMenu.Items.Add(new ToolStripSeparator());
+
+            var save = new ToolStripMenuItem("保存当前为预设…")
+            {
+                Enabled = !_presets.IsReadOnly &&
+                          _presets.Presets.Count < EqualizerPresetStore.MaximumPresets
+            };
+            save.Click += (s, e) => SaveCurrentAsPreset();
+            _presetMenu.Items.Add(save);
+
+            var manage = new ToolStripMenuItem("管理自定义预置…");
+            manage.Click += (s, e) => ManagePresets();
+            _presetMenu.Items.Add(manage);
+        }
+
+        private void SaveCurrentAsPreset()
+        {
+            if (_presets == null) return;
+
+            if (_presets.Presets.Count >= EqualizerPresetStore.MaximumPresets)
+            {
+                MessageBox.Show(
+                    this,
+                    $"自定义均衡器预置最多 {EqualizerPresetStore.MaximumPresets} 套。",
+                    "保存失败",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            while (true)
+            {
+                var name = EqualizerPresetNameDialog.Ask(
+                    this,
+                    "保存均衡器为预设",
+                    "给当前曲线起个名字（只保存曲线，不改是否启用）：",
+                    string.Empty,
+                    CurrentPalette);
+
+                if (name == null) return;
+
+                if (_presets.Save(name, _state.Preamp, _state.Amps == null ? null : (float[])_state.Amps.Clone(),
+                        out var preset, out var error))
+                {
+                    _state.PresetName = preset!.StateName;
+                    UpdatePresetButtonText();
+                    return;
+                }
+
+                MessageBox.Show(this, error, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void ManagePresets()
+        {
+            if (_presets == null) return;
+
+            using var dialog = new EqualizerPresetManagerDialog(_presets, CurrentPalette);
+            dialog.ShowDialog(this);
+
+            if (_presets.Find(_state.PresetName) == null &&
+                !string.IsNullOrEmpty(_state.PresetName) &&
+                _state.PresetName.StartsWith(EqualizerPresetStore.CustomPrefix, StringComparison.OrdinalIgnoreCase))
+                _state.PresetName = string.Empty;
+
+            BuildPresetMenu();
+            UpdatePresetButtonText();
         }
 
         // ---- 取值 -------------------------------------------------------------
@@ -328,10 +427,13 @@ namespace 播放器.Ui
         private void UpdatePresetButtonText()
         {
             var preset = EqualizerCatalog.Find(_state.PresetName);
+            var custom = _presets?.Find(_state.PresetName);
 
             _presetButton.Text = preset != null
                 ? $"{preset.DisplayName} ▾"
-                : "自定义 ▾";
+                : custom != null
+                    ? $"{custom.Name} ▾"
+                    : "自定义 ▾";
         }
 
         private static void UpdateValueLabel(Label label, float value) => label.Text = FormatGain(value);
@@ -343,13 +445,27 @@ namespace 播放器.Ui
             return $"{sign}{rounded:0.#} dB";
         }
 
-        private void ShowPresetMenu() =>
+        private void ShowPresetMenu()
+        {
+            BuildPresetMenu();
             _presetMenu.Show(_presetButton, new Point(0, _presetButton.Height));
+        }
+
+        private ThemePalette CurrentPalette => _palette;
+
+        internal ContextMenuStrip PresetMenuForTest => _presetMenu;
+
+        internal EqualizerState CurrentStateForTest => _state;
+
+        internal Button PresetButtonForTest => _presetButton;
+
+        internal void RebuildPresetMenuForTest() => BuildPresetMenu();
 
         // ---- 主题 -------------------------------------------------------------
 
         private void ApplyPalette(ThemePalette palette)
         {
+            _palette = palette;
             BackColor = palette.WindowBack;
             ForeColor = palette.ListFore;
 

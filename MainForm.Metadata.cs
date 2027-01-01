@@ -335,6 +335,7 @@ namespace 播放器
 
             sidebarPanel.UpdatePosition(position);
             _desktopLyrics?.UpdatePosition(position);
+            SyncDesktopLyricsKaraokeTimer();
 
             // 音频窗口那张卡片只显示"当前这一句"；没有歌词 / 纯文本歌词时清空，不留一行旧字
             if (IsAudioWindow) _surfaces.Audio.SetLyricLine(CurrentLyricLine(position));

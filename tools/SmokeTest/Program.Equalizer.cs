@@ -166,6 +166,9 @@ namespace SmokeTest
                         + $"可选音频设备 {devices.Count} 个");
             }
 
+            if (!CheckEqualizerPresetStore()) return false;
+            if (!CheckEqualizerPresetUi()) return false;
+
             return true;
         }
 

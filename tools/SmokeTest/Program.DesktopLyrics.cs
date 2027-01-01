@@ -62,6 +62,9 @@ namespace SmokeTest
 
                     if (!CheckDesktopLyricsFrameTimer(form)) return false;
 
+                    // 1.57.0：侧栏歌词也能单独驱动那条共用帧计时器
+                    if (!CheckSidebarLyricsFrameTimer(form)) return false;
+
                     Journal($"第15步分段：桌面歌词各项检查 {sectionClock.ElapsedMilliseconds} ms");
                     sectionClock.Restart();
 

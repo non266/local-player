@@ -392,6 +392,7 @@ namespace 播放器
             // 关窗之前把当前进度存下来，下次打开才能接着播。
             // 退出路径上历史必须同步落盘（后台写可能赶不上进程结束）。
             FlushHistory();
+            FlushListeningStats();
 
             // 先写设置与「上次退出时的列表」，再写最终草稿：最终草稿的 Finalized 标记
             // 取决于上次快照是否写成功。正常关闭会接着把草稿删掉；删失败时下次启动看到
@@ -445,6 +446,7 @@ namespace 播放器
 
             ShutdownTrace.Step("刷新历史");
             FlushHistory();
+            FlushListeningStats();
 
             // 1.20.0：留一个"这次是正常退出"的记号。下次启动拿它和崩溃转储比时间，
             // 比它新的转储才算"上次没正常退出"（见 CrashDump）。

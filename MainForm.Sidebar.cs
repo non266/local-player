@@ -62,6 +62,7 @@ namespace 播放器
             ConfigureSleepTimerMenu();
             ConfigureQueueMenu();
             ConfigureBookmarkMenu();
+            ConfigureListeningStatsMenu();
             ConfigurePlaylistLibraryMenu();
             ConfigureLogMenu();
             ConfigureWindowModeMenu();

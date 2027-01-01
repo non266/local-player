@@ -46,7 +46,10 @@ namespace SmokeTest
                     DesktopLyricsLineGap = 0,
                     DesktopLyricsOutlineWidth = 4,
                     DesktopLyricsKaraoke = false,
-                    DesktopLyricsKaraokeColor = "#112233"
+                    DesktopLyricsKaraokeColor = "#112233",
+                    SidebarLyricsFontSize = 18,
+                    SidebarLyricsLineGap = 22,
+                    SidebarLyricsKaraoke = false
                 };
 
                 source.SaveTo(file);
@@ -89,6 +92,9 @@ namespace SmokeTest
                 if (loaded.DesktopLyricsOutlineWidth != 4) problems.Add("DesktopLyricsOutlineWidth");
                 if (loaded.DesktopLyricsKaraoke) problems.Add("DesktopLyricsKaraoke");
                 if (loaded.DesktopLyricsKaraokeColor != "#112233") problems.Add("DesktopLyricsKaraokeColor");
+                if (loaded.SidebarLyricsFontSize != 18) problems.Add("SidebarLyricsFontSize");
+                if (loaded.SidebarLyricsLineGap != 22) problems.Add("SidebarLyricsLineGap");
+                if (loaded.SidebarLyricsKaraoke) problems.Add("SidebarLyricsKaraoke");
 
                 if (problems.Count > 0)
                 {
@@ -114,6 +120,8 @@ namespace SmokeTest
                 if (!CheckDeinterlaceModes()) return false;
                 if (!CheckSubtitleAppearanceSettings()) return false;
                 if (!CheckRecentStreams()) return false;
+                if (!CheckSidebarLyricsSettings()) return false;
+                if (!CheckListeningStats()) return false;
 
                 Log(8, "设置 JSON 往返正确，损坏内容可安全降级；播放历史与按文件记住的调整都正确");
                 return true;

@@ -14,6 +14,11 @@ namespace 播放器
         // =====================================================================
         private void OnEngineStateChanged(object? sender, PlayerState state)
         {
+            if (state is PlayerState.Stopped or PlayerState.Ended or PlayerState.Error)
+                _listeningStats.EndSession();
+            else
+                RecordListeningSample();
+
             // 1.21.0：每次新的"打开"都从零计时。不能只靠界面计时器里那次复位——
             // 用户"按停止、马上再点播放"时，两次状态变化可能落在同一拍计时器里，
             // 上一次的"已经提示过"就会被带进这一次（冒烟里就是这么抓到的）。
@@ -90,6 +95,8 @@ namespace 播放器
 
         private void OnEnginePlaybackEnded(object? sender, EventArgs e)
         {
+            _listeningStats.EndSession();
+
             // 「听完这一首就停」优先于循环与插播：用户要的就是"这一首放完就别再响了"。
             if (ApplySleepTimerAtTrackEnd()) return;
 

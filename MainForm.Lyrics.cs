@@ -38,7 +38,11 @@ namespace 播放器
         /// <summary>托盘里的「歌词偏移」（给冒烟测试用；桌面歌词锁定后这里是唯一的出口）。</summary>
         private ToolStripMenuItem? _trayLyricsOffset;
 
+        private ToolStripMenuItem? _menuSidebarLyricsAppearance;
+
         internal ToolStripMenuItem? TrayLyricsOffset => _trayLyricsOffset;
+
+        internal ToolStripMenuItem? MenuSidebarLyricsAppearance => _menuSidebarLyricsAppearance;
 
         // 当前曲目的歌词偏移不在这里：它跟着曲目走，存在 _track（MediaSession）里
 
@@ -66,12 +70,20 @@ namespace 播放器
             // 正看着歌词的时候手边就能调：侧栏歌词页的右键菜单
             _lyricsContextMenu = new ContextMenuStrip();
             BuildLyricsOffsetItems(_lyricsContextMenu.Items);
+            _lyricsContextMenu.Items.Insert(0, new ToolStripMenuItem("侧栏歌词外观…")
+            {
+                Tag = "sidebar-lyrics-appearance"
+            });
+            ((ToolStripMenuItem)_lyricsContextMenu.Items[0]).Click += (s, e) => EditSidebarLyricsAppearance();
+            _lyricsContextMenu.Items.Insert(1, new ToolStripSeparator());
             _lyricsOffsetSection.Attach(_lyricsContextMenu);
             sidebarPanel.LyricsContextMenu = _lyricsContextMenu;
+            sidebarPanel.LyricsVisibilityChanged += (s, e) => SyncDesktopLyricsKaraokeTimer();
 
             // 桌面歌词的右键菜单里那一段是 ConfigureDesktopLyricsMenu 建的，
             // 那时这一套还没造出来，所以在这里补挂上
             _lyricsOffsetSection.Attach(_desktopLyricsMenu);
+            ConfigureSidebarLyricsAppearanceMenu();
 
             // 建完先刷一遍：菜单还没展开过时，文字也应当是对的
             _lyricsOffsetSection.Refresh();
@@ -86,6 +98,44 @@ namespace 播放器
 
             if (index < 0) menuView.DropDownItems.Add(_menuLyricsOffset);
             else menuView.DropDownItems.Insert(index + 1, _menuLyricsOffset);
+        }
+
+        private void ConfigureSidebarLyricsAppearanceMenu()
+        {
+            _menuSidebarLyricsAppearance = new ToolStripMenuItem("侧栏歌词外观…")
+            {
+                Tag = "sidebar-lyrics-appearance"
+            };
+            _menuSidebarLyricsAppearance.Click += (s, e) => EditSidebarLyricsAppearance();
+
+            var index = _menuLyricsOffset == null ? -1 : menuView.DropDownItems.IndexOf(_menuLyricsOffset);
+            if (index < 0) menuView.DropDownItems.Add(_menuSidebarLyricsAppearance);
+            else menuView.DropDownItems.Insert(index + 1, _menuSidebarLyricsAppearance);
+        }
+
+        private void EditSidebarLyricsAppearance()
+        {
+            var updated = SidebarLyricsAppearanceDialog.Show(
+                this,
+                SidebarLyricsAppearance.FromSettings(_settings),
+                _palette,
+                _settings.LyricsFontFamily);
+
+            if (updated == null) return;
+
+            updated.ApplyTo(_settings);
+            ApplyLyricsFont();
+            SyncDesktopLyricsKaraokeTimer();
+            SetStatus($"侧栏歌词外观：字号 {updated.FontSize} 磅，行距 {updated.LineGap}" +
+                      (updated.Karaoke ? "，卡拉 OK 开" : "，卡拉 OK 关"));
+        }
+
+        /// <summary>供冒烟测试直接应用一份外观，不经过窗口。</summary>
+        internal void ApplySidebarLyricsAppearance(SidebarLyricsAppearance appearance)
+        {
+            appearance.ApplyTo(_settings);
+            ApplyLyricsFont();
+            SyncDesktopLyricsKaraokeTimer();
         }
 
         /// <summary>建一套歌词偏移项（供视图菜单、歌词右键菜单、桌面歌词右键菜单共用）。</summary>

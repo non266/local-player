@@ -84,6 +84,9 @@ namespace SmokeTest
                 // B3：双语歌词（同一时间戳的原文 + 译文）在侧栏里要一起高亮
                 if (!CheckBilingualHighlight()) return false;
 
+                // 1.57.0：侧栏歌词可读性、逐字扫色与外观窗口预览
+                if (!CheckSidebarLyricsView()) return false;
+
                 // 鼠标停在歌词上要显示这一句的时间
                 if (!CheckLyricTimeTip(lyricsView, document)) return false;
 

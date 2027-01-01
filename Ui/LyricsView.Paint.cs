@@ -27,9 +27,14 @@ namespace 播放器.Ui
             }
 
             if (_document.IsSynchronized)
-                DrawSynchronized(g);
+            {
+                if (_karaokeEnabled) DrawSynchronizedKaraoke(g);
+                else DrawSynchronized(g);
+            }
             else
+            {
                 DrawPlainText(g);
+            }
 
             DrawOffsetHint(g);
         }

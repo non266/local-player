@@ -82,6 +82,8 @@ namespace 播放器
                 warnings.Add("播放书签读不出来，原文件保持不动（只读）：" + _bookmarks.LoadError);
             else if (!string.IsNullOrEmpty(_bookmarks.LoadWarning))
                 warnings.Add(_bookmarks.LoadWarning);
+            if (EqualizerPresets.IsReadOnly) warnings.Add(EqualizerPresets.LoadError);
+            if (_listeningStats.Stats.IsReadOnly) warnings.Add(_listeningStats.Stats.LoadError);
 
             // 媒体键只注册上一部分时也要说一句：哪个键按了没反应，用户看不出来是被人占了
             if (!string.IsNullOrEmpty(_mediaKeyWarning)) warnings.Add(_mediaKeyWarning!);

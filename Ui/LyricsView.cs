@@ -44,6 +44,7 @@ namespace 播放器.Ui
             public int Top;
             public int Height;
             public TimeSpan Time;
+            public List<LyricsRow>? Rows;
         }
 
         private readonly List<LineBox> _boxes = new List<LineBox>();
@@ -86,6 +87,10 @@ namespace 播放器.Ui
         private float _scroll;
         private float _target;
         private int _activeIndex = -1;
+        private int _lineGapDesign = SidebarLyricsAppearance.DefaultLineGap;
+        private bool _karaokeEnabled = SidebarLyricsAppearance.DefaultKaraoke;
+        private TimeSpan _position;
+        private double? _karaokeFill;
         private int _hoverIndex = -1;
         private long _lastUserScrollTick;
         private bool _hovering;
@@ -95,6 +100,7 @@ namespace 播放器.Ui
         private Color _hoverColor = Color.White;
         private Color _hintColor = Color.FromArgb(0x80, 0x80, 0x88);
         private Color _activeBackColor = Color.FromArgb(0x28, 0x4C, 0xC2, 0xFF);
+        private Color _sungColor = Color.White;
 
         public LyricsView()
         {
@@ -119,6 +125,7 @@ namespace 播放器.Ui
             _document = document ?? LyricsDocument.Empty;
             _layoutDirty = true;
             _activeIndex = -1;
+            _karaokeFill = null;
             _hoverIndex = -1;
             _scroll = 0f;
             _target = 0f;
@@ -149,13 +156,23 @@ namespace 播放器.Ui
         /// <summary>播放位置推进；跨越到新的一句时开始滚动。</summary>
         public void UpdatePosition(TimeSpan position)
         {
+            _position = position;
+
             if (_document.IsSynchronized)
             {
                 var index = _document.LineIndexAt(position);
-                if (index == _activeIndex) return;
+                if (index == _activeIndex)
+                {
+                    var before = _karaokeFill;
+                    RefreshKaraokeFill();
+
+                    if (!Nullable.Equals(before, _karaokeFill)) Invalidate();
+                    return;
+                }
 
                 _activeIndex = index;
                 _target = FocusTargetFor(index);
+                RefreshKaraokeFill();
                 StartAnimation();
                 Invalidate();
             }
@@ -197,9 +214,30 @@ namespace 播放器.Ui
         /// </summary>
         public void ApplyFontFamily(string? family)
         {
-            var target = UiFonts.Resolve(family, Font.Size, Font.Style);
+            ApplyTypography(family, Font.Size);
+        }
 
-            if (string.Equals(Font.FontFamily.Name, target.FontFamily.Name, StringComparison.OrdinalIgnoreCase))
+        /// <summary>
+        /// 换上保存的侧栏歌词外观。字号变化也走这里，不能在换字体族时拿当前字号当新的基准，
+        /// 否则每次应用设置都会把字号累乘一遍。
+        /// </summary>
+        public void ApplyAppearance(SidebarLyricsAppearance appearance, string? family)
+        {
+            var value = appearance.Normalized();
+            _lineGapDesign = value.LineGap;
+            _karaokeEnabled = value.Karaoke;
+            ApplyTypography(family, value.FontSize);
+            _layoutDirty = true;
+            RefreshKaraokeFill();
+            Invalidate();
+        }
+
+        private void ApplyTypography(string? family, float size)
+        {
+            var target = UiFonts.Resolve(family, size, FontStyle.Regular);
+
+            if (string.Equals(Font.FontFamily.Name, target.FontFamily.Name, StringComparison.OrdinalIgnoreCase) &&
+                Math.Abs(Font.Size - size) < 0.01f)
             {
                 target.Dispose();
                 return;
@@ -211,6 +249,24 @@ namespace 播放器.Ui
 
             previous?.Dispose();
         }
+
+        private void RefreshKaraokeFill()
+        {
+            _karaokeFill = _karaokeEnabled && _document.IsSynchronized && _activeIndex >= 0
+                ? LyricsKaraoke.FillAt(_document, _activeIndex, _position)
+                : null;
+        }
+
+        /// <summary>帧计时器只在当前主句确实有可扫进度时运行。</summary>
+        internal bool HasActiveKaraokeFrame =>
+            _karaokeEnabled && _document.IsSynchronized && _activeIndex >= 0 &&
+            LyricsKaraoke.FillAt(_document, _activeIndex, _position) != null;
+
+        internal bool SidebarLyricsKaraokeForTest => _karaokeEnabled;
+
+        internal int SidebarLyricsLineGapForTest => _lineGapDesign;
+
+        internal double? SidebarLyricsFillForTest => _karaokeFill;
 
         /// <summary>配色变化时调用。</summary>
         public void ApplyPalette(ThemePalette palette)
@@ -227,8 +283,12 @@ namespace 播放器.Ui
             _hoverColor = palette.PlayingFore;
             _hintColor = palette.HintFore;
             _activeBackColor = Color.FromArgb(38, palette.Accent);
+            _sungColor = Color.FromArgb(
+                DesktopLyricsColors.AutoHighlightRgb(Rgb(palette.Accent), Rgb(palette.PlayingFore)));
             Invalidate();
         }
+
+        private static int Rgb(Color color) => (color.R << 16) | (color.G << 8) | color.B;
 
         private Font ActiveFont
         {

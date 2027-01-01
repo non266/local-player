@@ -376,6 +376,15 @@ namespace 播放器.Core
         /// </summary>
         public string LyricsFontFamily { get; set; } = string.Empty;
 
+        /// <summary>侧栏歌词字号（磅），8~24；只影响侧栏歌词页。</summary>
+        public int SidebarLyricsFontSize { get; set; } = SidebarLyricsAppearance.DefaultFontSize;
+
+        /// <summary>侧栏歌词相邻两行之间的额外间距，设计像素 0~24。</summary>
+        public int SidebarLyricsLineGap { get; set; } = SidebarLyricsAppearance.DefaultLineGap;
+
+        /// <summary>侧栏歌词是否按现有逐字 / 行时间轴扫色。</summary>
+        public bool SidebarLyricsKaraoke { get; set; } = SidebarLyricsAppearance.DefaultKaraoke;
+
         // ---- 声音相关 ---------------------------------------------------------
 
         /// <summary>均衡器设置（开关、前置放大、各频段增益）。</summary>
@@ -693,6 +702,10 @@ namespace 播放器.Core
 
                 parsed.Deinterlace = DeinterlaceModes.Normalize(parsed.Deinterlace);
                 parsed.LyricsFontFamily ??= string.Empty;
+                parsed.SidebarLyricsFontSize =
+                    SidebarLyricsAppearance.NormalizeFontSize(parsed.SidebarLyricsFontSize);
+                parsed.SidebarLyricsLineGap =
+                    SidebarLyricsAppearance.NormalizeLineGap(parsed.SidebarLyricsLineGap);
 
                 // 只是把地址收拾干净（补协议头、去尾斜杠），没填就还是空——
                 // 这里不会替用户填一个默认服务地址

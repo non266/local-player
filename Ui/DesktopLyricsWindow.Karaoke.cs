@@ -75,22 +75,6 @@ namespace 播放器.Ui
             public int End { get; }
         }
 
-        private sealed class KaraokeUnit
-        {
-            public KaraokeUnit(string text, int start, int end)
-            {
-                Text = text;
-                Start = start;
-                End = end;
-            }
-
-            public string Text { get; }
-
-            public int Start { get; }
-
-            public int End { get; }
-        }
-
         /// <summary>量一段不换行的自然宽度 / 行高；与真正绘制共用同一套字体和排版参数。</summary>
         private SizeF MeasureNatural(string text, Font font) =>
             text.Length == 0 ? SizeF.Empty : Measure(text, font, 1_000_000);
@@ -111,85 +95,8 @@ namespace 播放器.Ui
             return false;
         }
 
-        private List<KaraokeUnit> BuildKaraokeUnits(string text, Font font, int maximum)
-        {
-            var clusters = new List<KaraokeUnit>();
-            var enumerator = StringInfo.GetTextElementEnumerator(text);
-
-            while (enumerator.MoveNext())
-            {
-                var element = (string)enumerator.Current;
-                clusters.Add(new KaraokeUnit(element, enumerator.ElementIndex, enumerator.ElementIndex + element.Length));
-            }
-
-            var groups = new List<KaraokeUnit>();
-
-            for (var i = 0; i < clusters.Count;)
-            {
-                var first = clusters[i];
-
-                if (IsWhitespaceCluster(first.Text))
-                {
-                    var builder = new StringBuilder();
-                    var end = first.End;
-
-                    while (i < clusters.Count && IsWhitespaceCluster(clusters[i].Text))
-                    {
-                        builder.Append(clusters[i].Text);
-                        end = clusters[i].End;
-                        i++;
-                    }
-
-                    groups.Add(new KaraokeUnit(builder.ToString(), first.Start, end));
-                    continue;
-                }
-
-                if (IsWordCluster(first.Text))
-                {
-                    var builder = new StringBuilder();
-                    var end = first.End;
-
-                    while (i < clusters.Count && IsWordCluster(clusters[i].Text))
-                    {
-                        builder.Append(clusters[i].Text);
-                        end = clusters[i].End;
-                        i++;
-                    }
-
-                    groups.Add(new KaraokeUnit(builder.ToString(), first.Start, end));
-                    continue;
-                }
-
-                groups.Add(first);
-                i++;
-            }
-
-            // 一个特别长的单词比整行还宽时，允许退到字素簇逐个折行，别让它撑出屏幕。
-            var units = new List<KaraokeUnit>();
-
-            foreach (var group in groups)
-            {
-                if (!IsWhitespaceCluster(group.Text) &&
-                    MeasureNatural(group.Text, font).Width > maximum &&
-                    group.Text.Length > 1)
-                {
-                    var inner = StringInfo.GetTextElementEnumerator(group.Text);
-
-                    while (inner.MoveNext())
-                    {
-                        var element = (string)inner.Current;
-                        units.Add(new KaraokeUnit(
-                            element, group.Start + inner.ElementIndex, group.Start + inner.ElementIndex + element.Length));
-                    }
-
-                    continue;
-                }
-
-                units.Add(group);
-            }
-
-            return units;
-        }
+        private List<KaraokeTextUnit> BuildKaraokeUnits(string text, Font font, int maximum) =>
+            KaraokeTextUnits.Build(text, value => MeasureNatural(value, font).Width, maximum);
 
         /// <summary>把主句排成视觉行；宽度上限 = 现有最大内容宽度，换行时丢弃行首空白。</summary>
         private List<KaraokeRow> BuildKaraokeRows(string text, Font font, int maximum)

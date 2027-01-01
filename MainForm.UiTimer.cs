@@ -111,6 +111,7 @@ namespace 播放器
             _surfaces.UpdateProgress(time, length);
 
             RecordCurrentPosition();
+            RecordListeningSample();
             UpdateLyricsPosition();
         }
 

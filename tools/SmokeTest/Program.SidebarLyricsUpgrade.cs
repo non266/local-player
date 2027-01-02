@@ -12,7 +12,8 @@ namespace SmokeTest
             var defaults = new AppSettings();
 
             if (defaults.SidebarLyricsFontSize != 10 || defaults.SidebarLyricsLineGap != 10 ||
-                !defaults.SidebarLyricsKaraoke)
+                !defaults.SidebarLyricsKaraoke || defaults.SidebarLyricsActiveColor.Length != 0 ||
+                defaults.SidebarLyricsIdleColor.Length != 0 || defaults.SidebarLyricsKaraokeColor != "auto")
             {
                 Log(8, "侧栏歌词新设置的默认值不对（期望 10 / 10 / 开）");
                 return false;
@@ -22,12 +23,16 @@ namespace SmokeTest
             {
                 SidebarLyricsFontSize = 99,
                 SidebarLyricsLineGap = -5,
-                SidebarLyricsKaraoke = false
+                SidebarLyricsKaraoke = false,
+                SidebarLyricsActiveColor = "not-a-color",
+                SidebarLyricsIdleColor = "#abcdef",
+                SidebarLyricsKaraokeColor = "not-a-color"
             };
             var loaded = AppSettings.FromJson(raw.ToJson());
 
             if (loaded.SidebarLyricsFontSize != 24 || loaded.SidebarLyricsLineGap != 0 ||
-                loaded.SidebarLyricsKaraoke)
+                loaded.SidebarLyricsKaraoke || loaded.SidebarLyricsActiveColor.Length != 0 ||
+                loaded.SidebarLyricsIdleColor != "#ABCDEF" || loaded.SidebarLyricsKaraokeColor != "auto")
             {
                 Log(8, $"侧栏歌词设置没有夹到范围（{loaded.SidebarLyricsFontSize} / {loaded.SidebarLyricsLineGap}）");
                 return false;
@@ -40,6 +45,18 @@ namespace SmokeTest
             if (old.SidebarLyricsFontSize != 24 || old.SidebarLyricsLineGap != 0 || old.SidebarLyricsKaraoke)
             {
                 Log(8, "侧栏歌词外观快照没有写回设置");
+                return false;
+            }
+
+            var colored = new SidebarLyricsAppearance
+            {
+                ActiveColor = "#112233", IdleColor = "#445566", KaraokeColor = "#778899"
+            };
+            colored.ApplyTo(old);
+            if (old.SidebarLyricsActiveColor != "#112233" || old.SidebarLyricsIdleColor != "#445566" ||
+                old.SidebarLyricsKaraokeColor != "#778899")
+            {
+                Log(8, "侧栏歌词自定义颜色没有随快照写回设置");
                 return false;
             }
 
@@ -57,6 +74,44 @@ namespace SmokeTest
 
             using var view = new LyricsView { Size = new Size(360, 360) };
             view.ApplyPalette(Themes.Light);
+
+            var custom = new SidebarLyricsAppearance
+            {
+                FontSize = 14, LineGap = 18, Karaoke = true,
+                ActiveColor = "#112233", IdleColor = "#445566", KaraokeColor = "#778899"
+            };
+            view.ApplyAppearance(custom, null);
+            if (view.SidebarLyricsActiveColorForTest.ToArgb() != Color.FromArgb(0x11, 0x22, 0x33).ToArgb() ||
+                view.SidebarLyricsIdleColorForTest.ToArgb() != Color.FromArgb(0x44, 0x55, 0x66).ToArgb() ||
+                view.SidebarLyricsSungColorForTest.ToArgb() != Color.FromArgb(0x77, 0x88, 0x99).ToArgb() ||
+                view.SidebarLyricsActiveBackColorForTest.A != 38 ||
+                view.SidebarLyricsActiveBackColorForTest.R != 0x11)
+            {
+                Log(9, "侧栏歌词三个自定义颜色或当前句底色没有应用到控件");
+                return false;
+            }
+
+            view.ApplyPalette(Themes.Light);
+            if (view.SidebarLyricsActiveColorForTest.ToArgb() != Color.FromArgb(0x11, 0x22, 0x33).ToArgb())
+            {
+                Log(9, "换主题时侧栏歌词自定义颜色被跟随主题覆盖");
+                return false;
+            }
+
+            view.ApplyAppearance(new SidebarLyricsAppearance(), null);
+            var idleRgb = (Themes.Light.ListFore.R << 16) | (Themes.Light.ListFore.G << 8) | Themes.Light.ListFore.B;
+            var accentRgb = (Themes.Light.Accent.R << 16) | (Themes.Light.Accent.G << 8) | Themes.Light.Accent.B;
+            var playRgb = (Themes.Light.PlayingFore.R << 16) | (Themes.Light.PlayingFore.G << 8) | Themes.Light.PlayingFore.B;
+            var autoSung = DesktopLyricsColors.AutoHighlightRgb(accentRgb, playRgb);
+            if (view.SidebarLyricsActiveColorForTest.ToArgb() != Themes.Light.Accent.ToArgb() ||
+                view.SidebarLyricsIdleColorForTest.ToArgb() != Themes.Light.ListFore.ToArgb() ||
+                ((view.SidebarLyricsSungColorForTest.R << 16) |
+                 (view.SidebarLyricsSungColorForTest.G << 8) | view.SidebarLyricsSungColorForTest.B) != autoSung ||
+                idleRgb == 0 || accentRgb == 0)
+            {
+                Log(9, "侧栏歌词恢复跟随后没有采用当前主题色与自动对比色");
+                return false;
+            }
 
             var appearance = new SidebarLyricsAppearance { FontSize = 14, LineGap = 18, Karaoke = true };
             view.ApplyAppearance(appearance, null);
@@ -173,13 +228,24 @@ namespace SmokeTest
             var reset = dialog.CurrentForTest;
             if (reset.FontSize != 10 || reset.LineGap != 10 || !reset.Karaoke ||
                 Math.Abs(dialog.PreviewForTest.SidebarLyricsFontSizeForTest - 10f) > 0.01f ||
-                !dialog.PreviewForTest.SidebarLyricsKaraokeForTest)
+                !dialog.PreviewForTest.SidebarLyricsKaraokeForTest ||
+                reset.ActiveColor.Length != 0 || reset.IdleColor.Length != 0 || reset.KaraokeColor != "auto")
             {
                 Log(9, "侧栏歌词外观窗口的恢复默认没有回到 10 / 10 / 开");
                 return false;
             }
 
-            Log(9, "侧栏歌词外观正常：字号不累乘、行距生效、逐字与整行扫色可见、译文不扫、最后一句不扫、关闭后不重画");
+            dialog.SetColorsForTest("#000000", "#000000", "#000000");
+            if (dialog.CurrentForTest.ActiveColor != "#000000" ||
+                dialog.PreviewForTest.SidebarLyricsIdleColorForTest.ToArgb() != Color.Black.ToArgb() ||
+                dialog.PreviewForTest.SidebarLyricsSungColorForTest.ToArgb() != Color.Black.ToArgb() ||
+                dialog.ColorWarningForTest.Length == 0)
+            {
+                Log(9, "侧栏歌词颜色窗口没有同步预览或没有提示低对比 / 同色");
+                return false;
+            }
+
+            Log(9, "侧栏歌词外观正常：字号不累乘、行距生效、逐字与整行扫色可见、译文不扫、最后一句不扫、关闭后不重画；三种自定义颜色与主题跟随、主句底色、自动对比和低对比提示正常");
             return true;
         }
 

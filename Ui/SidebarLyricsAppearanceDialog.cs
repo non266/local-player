@@ -28,6 +28,13 @@ namespace 播放器.Ui
         private readonly Label _hint = new Label();
         private readonly Label _karaokeHint = new Label();
         private readonly CheckBox _karaokeBox = new CheckBox();
+        private readonly Button _activeColorButton = new Button();
+        private readonly Button _idleColorButton = new Button();
+        private readonly Button _karaokeColorButton = new Button();
+        private readonly Button _activeFollowButton = new Button();
+        private readonly Button _idleFollowButton = new Button();
+        private readonly Button _karaokeFollowButton = new Button();
+        private readonly Label _colorWarning = new Label();
         private readonly Button _resetButton = new Button();
         private readonly Button _okButton = new Button();
         private readonly Button _cancelButton = new Button();
@@ -151,20 +158,80 @@ namespace 播放器.Ui
             _karaokeHint.Text = "有逐字时间按字 / 词填色；只有整行时间按本句到下一句扫过；译文不扫。";
             Place(_karaokeHint, 40, 350, 0, 0);
 
+            BuildColorRow(
+                "当前句", 378,
+                _activeColorButton, _activeFollowButton,
+                "侧栏歌词当前句颜色", PickActiveColor,
+                "恢复当前句跟随主题", () =>
+                {
+                    _draft.ActiveColor = SidebarLyricsAppearance.FollowTheme;
+                    UpdatePreview();
+                });
+
+            BuildColorRow(
+                "普通句", 416,
+                _idleColorButton, _idleFollowButton,
+                "侧栏歌词普通句颜色", PickIdleColor,
+                "恢复普通句跟随主题", () =>
+                {
+                    _draft.IdleColor = SidebarLyricsAppearance.FollowTheme;
+                    UpdatePreview();
+                });
+
+            BuildColorRow(
+                "已唱部分", 454,
+                _karaokeColorButton, _karaokeFollowButton,
+                "侧栏歌词已唱颜色", PickKaraokeColor,
+                "恢复已唱颜色自动对比", () =>
+                {
+                    _draft.KaraokeColor = SidebarLyricsAppearance.AutoKaraoke;
+                    UpdatePreview();
+                });
+
+            _colorWarning.AutoSize = false;
+            _colorWarning.TextAlign = ContentAlignment.MiddleLeft;
+            Place(_colorWarning, 20, 494, 560, 40);
+
             _resetButton.Text = "恢复默认";
             _resetButton.Click += (s, e) => RestoreDefaults();
-            Place(_resetButton, 20, 398, 110, 30);
+            Place(_resetButton, 20, 544, 110, 30);
 
             _okButton.Text = "确定";
             _okButton.DialogResult = DialogResult.OK;
-            Place(_okButton, 376, 398, 86, 30);
+            Place(_okButton, 376, 544, 86, 30);
 
             _cancelButton.Text = "取消";
             _cancelButton.DialogResult = DialogResult.Cancel;
-            Place(_cancelButton, 472, 398, 86, 30);
+            Place(_cancelButton, 472, 544, 86, 30);
 
             AcceptButton = _okButton;
             CancelButton = _cancelButton;
+        }
+
+        private void BuildColorRow(
+            string caption,
+            int y,
+            Button pick,
+            Button follow,
+            string accessibleName,
+            Action pickAction,
+            string followAccessibleName,
+            Action followAction)
+        {
+            var label = new Label { AutoSize = true, Text = caption };
+            Place(label, 20, y + 6, 0, 0);
+
+            pick.AccessibleName = accessibleName;
+            pick.Click += (s, e) => pickAction();
+            Place(pick, 120, y, 180, 30);
+
+            follow.AccessibleName = followAccessibleName;
+            follow.Click += (s, e) =>
+            {
+                if (_loading) return;
+                followAction();
+            };
+            Place(follow, 310, y, 110, 30);
         }
 
         private void ApplyDpiLayout()
@@ -217,6 +284,9 @@ namespace 播放器.Ui
             _draft.FontSize = SidebarLyricsAppearance.DefaultFontSize;
             _draft.LineGap = SidebarLyricsAppearance.DefaultLineGap;
             _draft.Karaoke = SidebarLyricsAppearance.DefaultKaraoke;
+            _draft.ActiveColor = SidebarLyricsAppearance.FollowTheme;
+            _draft.IdleColor = SidebarLyricsAppearance.FollowTheme;
+            _draft.KaraokeColor = SidebarLyricsAppearance.AutoKaraoke;
             LoadFromDraft();
         }
 
@@ -229,10 +299,144 @@ namespace 播放器.Ui
         private void UpdatePreview()
         {
             UpdateValueLabels();
+            UpdateColorButtons();
             _preview.ApplyAppearance(_draft, _fontFamily);
             _preview.SetDocument(SampleDocument());
             _preview.UpdatePosition(TimeSpan.FromSeconds(1.35));
             _preview.Invalidate();
+        }
+
+        private static Color ColorFromSetting(string? value, Color fallback)
+        {
+            return DesktopLyricsColors.ParseRgb(value) is int rgb
+                ? Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF)
+                : fallback;
+        }
+
+        private static string RgbText(Color color) =>
+            $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+        private void PickActiveColor() => PickCustomColor(
+            "当前句颜色", ColorFromSetting(_draft.ActiveColor, _palette.Accent),
+            rgb =>
+            {
+                _draft.ActiveColor = rgb;
+                UpdatePreview();
+            });
+
+        private void PickIdleColor() => PickCustomColor(
+            "普通句颜色", ColorFromSetting(_draft.IdleColor, _palette.ListFore),
+            rgb =>
+            {
+                _draft.IdleColor = rgb;
+                UpdatePreview();
+            });
+
+        private void PickKaraokeColor()
+        {
+            if (!_draft.Karaoke) return;
+
+            PickCustomColor(
+                "已唱颜色", ColorFromSetting(_draft.KaraokeColor, Color.White),
+                rgb =>
+                {
+                    _draft.KaraokeColor = rgb;
+                    UpdatePreview();
+                });
+        }
+
+        private void PickCustomColor(string title, Color current, Action<string> apply)
+        {
+            using var dialog = new ColorDialog
+            {
+                Color = current,
+                FullOpen = true,
+                AllowFullOpen = true
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            apply(RgbText(dialog.Color));
+        }
+
+        private void UpdateColorButtons()
+        {
+            var active = ColorFromSetting(_draft.ActiveColor, _palette.Accent);
+            var idle = ColorFromSetting(_draft.IdleColor, _palette.ListFore);
+            var autoSung = Color.FromArgb(DesktopLyricsColors.AutoHighlightRgb(
+                (active.R << 16) | (active.G << 8) | active.B,
+                (_palette.PlayingFore.R << 16) | (_palette.PlayingFore.G << 8) | _palette.PlayingFore.B));
+            var sung = string.Equals(
+                _draft.KaraokeColor,
+                SidebarLyricsAppearance.AutoKaraoke,
+                StringComparison.OrdinalIgnoreCase)
+                ? autoSung
+                : ColorFromSetting(_draft.KaraokeColor, Color.White);
+
+            StyleColorButton(
+                _activeColorButton, _activeFollowButton,
+                _draft.ActiveColor, active, "跟随主题", "恢复跟随");
+            StyleColorButton(
+                _idleColorButton, _idleFollowButton,
+                _draft.IdleColor, idle, "跟随主题", "恢复跟随");
+            StyleColorButton(
+                _karaokeColorButton, _karaokeFollowButton,
+                _draft.KaraokeColor, sung, "自动对比", "恢复自动");
+
+            _karaokeColorButton.Enabled = _draft.Karaoke;
+            _karaokeFollowButton.Enabled = _draft.Karaoke && !string.Equals(
+                _draft.KaraokeColor,
+                SidebarLyricsAppearance.AutoKaraoke,
+                StringComparison.OrdinalIgnoreCase);
+            _colorWarning.Text = BuildColorWarning(active, idle, sung);
+        }
+
+        private static void StyleColorButton(
+            Button pick,
+            Button follow,
+            string setting,
+            Color effective,
+            string followLabel,
+            string resetLabel)
+        {
+            var custom = !string.IsNullOrEmpty(setting) &&
+                         !string.Equals(setting, SidebarLyricsAppearance.AutoKaraoke, StringComparison.OrdinalIgnoreCase);
+            pick.Text = custom ? setting.ToUpperInvariant() : followLabel + "（选择颜色…）";
+            pick.BackColor = effective;
+            pick.ForeColor = ContrastRatio(effective, Color.Black) >= ContrastRatio(effective, Color.White)
+                ? Color.Black
+                : Color.White;
+            follow.Text = resetLabel;
+            follow.Enabled = custom;
+        }
+
+        private string BuildColorWarning(Color active, Color idle, Color sung)
+        {
+            var list = new List<string>();
+            var background = _palette.PanelBack;
+
+            if (ContrastRatio(idle, background) < 4.5)
+                list.Add("普通句与面板背景对比偏低，可能看不清");
+            if (ContrastRatio(active, background) < 3.0)
+                list.Add("当前句与面板背景对比偏低，可能看不清");
+            if (_draft.Karaoke && ContrastRatio(sung, active) < 3.0)
+                list.Add("已唱色与当前句颜色太接近，扫色进度可能看不出来");
+            if (active.ToArgb() == idle.ToArgb())
+                list.Add("当前句与普通句颜色相同，只能靠加粗区分");
+
+            return list.Count == 0 ? string.Empty : string.Join("；", list) + "。";
+        }
+
+        private static double ContrastRatio(Color first, Color second)
+        {
+            static double Channel(int value)
+            {
+                var c = value / 255.0;
+                return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+            }
+
+            var a = 0.2126 * Channel(first.R) + 0.7152 * Channel(first.G) + 0.0722 * Channel(first.B);
+            var b = 0.2126 * Channel(second.R) + 0.7152 * Channel(second.G) + 0.0722 * Channel(second.B);
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
         }
 
         private static LyricsDocument SampleDocument() => LyricsDocument.Parse(
@@ -277,6 +481,9 @@ namespace 播放器.Ui
                         break;
                 }
             }
+
+            if (_colorWarning != null) _colorWarning.ForeColor = _palette.PlayingFore;
+            UpdateColorButtons();
         }
 
         public static SidebarLyricsAppearance? Show(
@@ -294,5 +501,15 @@ namespace 播放器.Ui
         internal LyricsView PreviewForTest => _preview;
 
         internal void RestoreDefaultsForTest() => RestoreDefaults();
+
+        internal void SetColorsForTest(string active, string idle, string karaoke)
+        {
+            _draft.ActiveColor = active;
+            _draft.IdleColor = idle;
+            _draft.KaraokeColor = karaoke;
+            LoadFromDraft();
+        }
+
+        internal string ColorWarningForTest => _colorWarning.Text;
     }
 }

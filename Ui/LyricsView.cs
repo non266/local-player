@@ -101,6 +101,10 @@ namespace 播放器.Ui
         private Color _hintColor = Color.FromArgb(0x80, 0x80, 0x88);
         private Color _activeBackColor = Color.FromArgb(0x28, 0x4C, 0xC2, 0xFF);
         private Color _sungColor = Color.White;
+        private ThemePalette? _appearancePalette;
+        private string _customActiveColor = SidebarLyricsAppearance.FollowTheme;
+        private string _customIdleColor = SidebarLyricsAppearance.FollowTheme;
+        private string _customKaraokeColor = SidebarLyricsAppearance.AutoKaraoke;
 
         public LyricsView()
         {
@@ -226,6 +230,10 @@ namespace 播放器.Ui
             var value = appearance.Normalized();
             _lineGapDesign = value.LineGap;
             _karaokeEnabled = value.Karaoke;
+            _customActiveColor = value.ActiveColor;
+            _customIdleColor = value.IdleColor;
+            _customKaraokeColor = value.KaraokeColor;
+            ApplyAppearanceColors();
             ApplyTypography(family, value.FontSize);
             _layoutDirty = true;
             RefreshKaraokeFill();
@@ -271,9 +279,8 @@ namespace 播放器.Ui
         /// <summary>配色变化时调用。</summary>
         public void ApplyPalette(ThemePalette palette)
         {
+            _appearancePalette = palette;
             BackColor = palette.PanelBack;
-            _idleColor = palette.ListFore;
-            _activeColor = palette.Accent;
 
             // 悬停色必须和 _idleColor 不同，否则"鼠标移上去这一行会变色"的提示等于没有。
             // 之前这里和 idle 都赋成了 palette.ListFore，字段初始值（Color.White）本来是有
@@ -282,11 +289,41 @@ namespace 播放器.Ui
             // 的强调文字色，语义上也就是"这一项被高亮了"。
             _hoverColor = palette.PlayingFore;
             _hintColor = palette.HintFore;
-            _activeBackColor = Color.FromArgb(38, palette.Accent);
-            _sungColor = Color.FromArgb(
-                DesktopLyricsColors.AutoHighlightRgb(Rgb(palette.Accent), Rgb(palette.PlayingFore)));
+            ApplyAppearanceColors();
             Invalidate();
         }
+
+        private void ApplyAppearanceColors()
+        {
+            if (_appearancePalette == null) return;
+
+            var palette = _appearancePalette;
+            _idleColor = ColorFromSetting(_customIdleColor, palette.ListFore);
+            _activeColor = ColorFromSetting(_customActiveColor, palette.Accent);
+            _activeBackColor = Color.FromArgb(38, _activeColor);
+            _sungColor = string.Equals(
+                _customKaraokeColor,
+                SidebarLyricsAppearance.AutoKaraoke,
+                StringComparison.OrdinalIgnoreCase)
+                ? Color.FromArgb(DesktopLyricsColors.AutoHighlightRgb(Rgb(_activeColor), Rgb(palette.PlayingFore)))
+                : ColorFromSetting(_customKaraokeColor, Color.White);
+        }
+
+        private static Color ColorFromSetting(string? value, Color fallback)
+        {
+            var rgb = DesktopLyricsColors.ParseRgb(value);
+            return rgb is int parsed
+                ? Color.FromArgb((parsed >> 16) & 0xFF, (parsed >> 8) & 0xFF, parsed & 0xFF)
+                : fallback;
+        }
+
+        internal Color SidebarLyricsActiveColorForTest => _activeColor;
+
+        internal Color SidebarLyricsIdleColorForTest => _idleColor;
+
+        internal Color SidebarLyricsSungColorForTest => _sungColor;
+
+        internal Color SidebarLyricsActiveBackColorForTest => _activeBackColor;
 
         private static int Rgb(Color color) => (color.R << 16) | (color.G << 8) | color.B;
 

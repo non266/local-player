@@ -385,6 +385,15 @@ namespace 播放器.Core
         /// <summary>侧栏歌词是否按现有逐字 / 行时间轴扫色。</summary>
         public bool SidebarLyricsKaraoke { get; set; } = SidebarLyricsAppearance.DefaultKaraoke;
 
+        /// <summary>当前句组的自定义颜色；空表示跟随主题强调色。</summary>
+        public string SidebarLyricsActiveColor { get; set; } = SidebarLyricsAppearance.FollowTheme;
+
+        /// <summary>普通歌词文字的自定义颜色；空表示跟随主题。</summary>
+        public string SidebarLyricsIdleColor { get; set; } = SidebarLyricsAppearance.FollowTheme;
+
+        /// <summary>已唱部分的颜色；<c>auto</c> 或规范化的 <c>#RRGGBB</c>。</summary>
+        public string SidebarLyricsKaraokeColor { get; set; } = SidebarLyricsAppearance.AutoKaraoke;
+
         // ---- 声音相关 ---------------------------------------------------------
 
         /// <summary>均衡器设置（开关、前置放大、各频段增益）。</summary>
@@ -704,8 +713,14 @@ namespace 播放器.Core
                 parsed.LyricsFontFamily ??= string.Empty;
                 parsed.SidebarLyricsFontSize =
                     SidebarLyricsAppearance.NormalizeFontSize(parsed.SidebarLyricsFontSize);
-                parsed.SidebarLyricsLineGap =
-                    SidebarLyricsAppearance.NormalizeLineGap(parsed.SidebarLyricsLineGap);
+        parsed.SidebarLyricsLineGap =
+            SidebarLyricsAppearance.NormalizeLineGap(parsed.SidebarLyricsLineGap);
+        parsed.SidebarLyricsActiveColor =
+            SidebarLyricsAppearance.NormalizeActiveColor(parsed.SidebarLyricsActiveColor);
+        parsed.SidebarLyricsIdleColor =
+            SidebarLyricsAppearance.NormalizeIdleColor(parsed.SidebarLyricsIdleColor);
+        parsed.SidebarLyricsKaraokeColor =
+            SidebarLyricsAppearance.NormalizeKaraokeColor(parsed.SidebarLyricsKaraokeColor);
 
                 // 只是把地址收拾干净（补协议头、去尾斜杠），没填就还是空——
                 // 这里不会替用户填一个默认服务地址

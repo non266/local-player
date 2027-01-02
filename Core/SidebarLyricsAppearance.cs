@@ -17,11 +17,20 @@ namespace 播放器.Core
 
         public const bool DefaultKaraoke = true;
 
+        public const string FollowTheme = "";
+        public const string AutoKaraoke = "auto";
+
         public int FontSize { get; set; } = DefaultFontSize;
 
         public int LineGap { get; set; } = DefaultLineGap;
 
         public bool Karaoke { get; set; } = DefaultKaraoke;
+
+        public string ActiveColor { get; set; } = FollowTheme;
+
+        public string IdleColor { get; set; } = FollowTheme;
+
+        public string KaraokeColor { get; set; } = AutoKaraoke;
 
         public static int NormalizeFontSize(int value) =>
             Math.Clamp(value, MinimumFontSize, MaximumFontSize);
@@ -29,11 +38,23 @@ namespace 播放器.Core
         public static int NormalizeLineGap(int value) =>
             Math.Clamp(value, MinimumLineGap, MaximumLineGap);
 
+        public static string NormalizeActiveColor(string? value) =>
+            DesktopLyricsColors.NormalizeRgb(value);
+
+        public static string NormalizeIdleColor(string? value) =>
+            DesktopLyricsColors.NormalizeRgb(value);
+
+        public static string NormalizeKaraokeColor(string? value) =>
+            DesktopLyricsColors.NormalizeKaraokeColor(value);
+
         public static SidebarLyricsAppearance FromSettings(AppSettings settings) => new()
         {
             FontSize = NormalizeFontSize(settings.SidebarLyricsFontSize),
             LineGap = NormalizeLineGap(settings.SidebarLyricsLineGap),
-            Karaoke = settings.SidebarLyricsKaraoke
+            Karaoke = settings.SidebarLyricsKaraoke,
+            ActiveColor = NormalizeActiveColor(settings.SidebarLyricsActiveColor),
+            IdleColor = NormalizeIdleColor(settings.SidebarLyricsIdleColor),
+            KaraokeColor = NormalizeKaraokeColor(settings.SidebarLyricsKaraokeColor)
         };
 
         public void ApplyTo(AppSettings settings)
@@ -41,13 +62,19 @@ namespace 播放器.Core
             settings.SidebarLyricsFontSize = NormalizeFontSize(FontSize);
             settings.SidebarLyricsLineGap = NormalizeLineGap(LineGap);
             settings.SidebarLyricsKaraoke = Karaoke;
+            settings.SidebarLyricsActiveColor = NormalizeActiveColor(ActiveColor);
+            settings.SidebarLyricsIdleColor = NormalizeIdleColor(IdleColor);
+            settings.SidebarLyricsKaraokeColor = NormalizeKaraokeColor(KaraokeColor);
         }
 
         public SidebarLyricsAppearance Normalized() => new()
         {
             FontSize = NormalizeFontSize(FontSize),
             LineGap = NormalizeLineGap(LineGap),
-            Karaoke = Karaoke
+            Karaoke = Karaoke,
+            ActiveColor = NormalizeActiveColor(ActiveColor),
+            IdleColor = NormalizeIdleColor(IdleColor),
+            KaraokeColor = NormalizeKaraokeColor(KaraokeColor)
         };
 
         public SidebarLyricsAppearance Clone() => Normalized();

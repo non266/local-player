@@ -577,7 +577,7 @@ Assert-Contains "CHANGELOG.md" $changelog "跨文件播放书签库" "CHANGELOG 
 
 # 1.54.0：Meting 标题与歌手在启动恢复、m3u / 歌单库重载后保留。
 Assert-Contains "README.md" $readme "Meting 标题与歌手恢复（1.54.0）" "README 要写 1.54.0 的 Meting 标题 / 歌手恢复"
-Assert-Contains "README.md" $readme "local-player/1.57" "README 要写 1.57.0 的 Meting User-Agent 版本"
+Assert-Contains "README.md" $readme "local-player/1.58" "README 要写 1.58.0 的 Meting User-Agent 版本"
 Assert-Absent "README.md" $readme "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
 Assert-Contains "docs\介绍.md" $intro "Meting 标题与歌手恢复（1.54.0）" "介绍要写 1.54.0 的 Meting 标题 / 歌手恢复"
 Assert-Absent "docs\介绍.md" $intro "m3u 重载仍只有组合标题" "1.54.0 起 m3u 已能可逆保存独立歌手"
@@ -618,7 +618,7 @@ Assert-Contains "CHANGELOG.md" $changelog "local-player/1.56" "CHANGELOG 要写 
 Assert-Contains "README.md" $readme "侧栏歌词升级（1.57.0）" "README 要写 1.57.0 的侧栏歌词升级"
 Assert-Contains "README.md" $readme "均衡器自定义预设（1.57.0）" "README 要写 1.57.0 的均衡器预设"
 Assert-Contains "README.md" $readme "聆听统计与历史（1.57.0）" "README 要写 1.57.0 的聆听统计"
-Assert-Contains "README.md" $readme "7 组 / 110 项" "README 要写 1.57.0 的设置数量"
+Assert-Contains "README.md" $readme "7 组 / 113 项" "README 要写 1.58.0 的设置数量"
 Assert-Contains "docs\介绍.md" $intro "侧栏歌词升级（1.57.0）" "介绍要写 1.57.0 的侧栏歌词升级"
 Assert-Contains "docs\介绍.md" $intro "聆听统计与历史（1.57.0）" "介绍要写 1.57.0 的聆听统计"
 Assert-Contains "docs\参考手册.md" $reference "侧栏歌词外观（1.57.0）" "参考手册要写 1.57.0 的侧栏歌词外观"
@@ -634,6 +634,23 @@ Assert-Contains "CHANGELOG.md" $changelog "1.57.0" "CHANGELOG 要写 1.57.0"
 Assert-Contains "CHANGELOG.md" $changelog "local-player/1.57" "CHANGELOG 要写 1.57.0 的 UA"
 Assert-Contains "CHANGELOG.md" $changelog "7 组 / 110 项" "CHANGELOG 要写 1.57.0 的设置数量"
 Assert-Contains "CHANGELOG.md" $changelog "聆听统计与历史" "CHANGELOG 要写 1.57.0 的聆听统计"
+
+# 1.58.0：用户数据备份与恢复、侧栏歌词自定义颜色。
+Assert-Contains "README.md" $readme "数据备份与恢复（1.58.0）" "README 要写 1.58.0 的备份恢复"
+Assert-Contains "README.md" $readme "侧栏歌词配色（1.58.0）" "README 要写 1.58.0 的侧栏配色"
+Assert-Contains "README.md" $readme "7 组 / 113 项" "README 要写 1.58.0 的设置数量"
+Assert-Contains "docs\介绍.md" $intro "数据备份与恢复（1.58.0）" "介绍要写 1.58.0 的备份恢复"
+Assert-Contains "docs\介绍.md" $intro "侧栏歌词自定义颜色（1.58.0）" "介绍要写 1.58.0 的侧栏配色"
+Assert-Contains "docs\参考手册.md" $reference "数据备份与恢复（1.58.0）" "参考手册要写 1.58.0 的备份恢复"
+Assert-Contains "docs\参考手册.md" $reference "侧栏歌词配色（1.58.0）" "参考手册要写 1.58.0 的侧栏配色"
+Assert-Contains "docs\参考手册.md" $reference "恢复暂存" "参考手册要写恢复暂存与下次启动"
+Assert-Contains "docs\ARCHITECTURE.md" $architecture "数据备份与恢复、侧栏歌词配色（1.58.0）" "ARCHITECTURE 要写 1.58.0"
+Assert-Contains "docs\维护手册.md" $manual "B83" "维护手册要记 1.58.0 的备份恢复"
+Assert-Contains "docs\维护手册.md" $manual "B84" "维护手册要记 1.58.0 的侧栏配色"
+Assert-Contains "CHANGELOG.md" $changelog "## [1.58.0]" "CHANGELOG 要写 1.58.0"
+Assert-Contains "CHANGELOG.md" $changelog "local-player/1.58" "CHANGELOG 要写 1.58.0 的 UA"
+Assert-Contains "CHANGELOG.md" $changelog "7 组 / 113 项" "CHANGELOG 要写 1.58.0 的设置数量"
+Assert-Contains "CHANGELOG.md" $changelog "数据备份与恢复" "CHANGELOG 要写 1.58.0 的备份恢复"
 
 # ---------------------------------------------------------------- 摘要
 

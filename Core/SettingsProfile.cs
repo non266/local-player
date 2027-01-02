@@ -97,7 +97,8 @@ namespace 播放器.Core
             [SettingsSection.Lyrics] = new[]
             {
                 "LyricsFontFamily",
-                "SidebarLyricsFontSize", "SidebarLyricsLineGap", "SidebarLyricsKaraoke",
+        "SidebarLyricsFontSize", "SidebarLyricsLineGap", "SidebarLyricsKaraoke",
+        "SidebarLyricsActiveColor", "SidebarLyricsIdleColor", "SidebarLyricsKaraokeColor",
                 "DesktopLyricsEnabled", "DesktopLyricsFontSize", "DesktopLyricsOpacity",
                 "DesktopLyricsLocked", "DesktopLyricsShowNext", "DesktopLyricsShowTranslation",
                 "DesktopLyricsShowControls", "DesktopLyricsColor",

@@ -190,6 +190,7 @@ namespace 播放器
             SessionProcessToken.EnterWindow();
 
             InitializeComponent();
+            ConfigureUserDataBackupMenu();
 
             // 标签读取队列要最先建好：构造函数里就可能开始播启动媒体（OnPlaybackOpened 会用它）。
             _metadata = new MetadataLoadQueue(

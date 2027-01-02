@@ -122,6 +122,7 @@ namespace SmokeTest
                 if (!CheckRecentStreams()) return false;
                 if (!CheckSidebarLyricsSettings()) return false;
                 if (!CheckListeningStats()) return false;
+                if (!CheckUserDataBackup()) return false;
 
                 Log(8, "设置 JSON 往返正确，损坏内容可安全降级；播放历史与按文件记住的调整都正确");
                 return true;

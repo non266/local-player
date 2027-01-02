@@ -26,6 +26,14 @@ namespace 播放器
                 return;
             }
 
+            // 1.58.0：待恢复数据必须早于任何设置 / 历史 / 歌单读取。
+            // 成功或失败都留一次性结果，由主窗口显示。
+            var restore = UserDataBackupRestore.ApplyPendingOnStartup(
+                AppSettings.SettingsDirectory,
+                typeof(Program).Assembly.GetName().Version?.ToString(3) ?? string.Empty);
+            if (!string.IsNullOrEmpty(restore.Message))
+                AppLog.Info("启动恢复：" + restore.Message);
+
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
